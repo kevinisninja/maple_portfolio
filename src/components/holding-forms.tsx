@@ -104,7 +104,7 @@ export function ProfileForm({ username, server, isPublic }: { username: string; 
       </div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="isPublic" defaultChecked={isPublic} />
-        Public profile &amp; show on leaderboard
+        Public profile
       </label>
       <button className="btn-ghost w-full" disabled={pending}>
         {pending ? "Saving…" : "Save profile"}

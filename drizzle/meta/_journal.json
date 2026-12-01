@@ -29,6 +29,13 @@
       "when": 1795463429973,
       "tag": "0003_item_hidden",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796130905406,
+      "tag": "0004_index_points",
+      "breakpoints": true
     }
   ]
 }

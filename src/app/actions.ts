@@ -19,7 +19,6 @@ export type FormState = { ok?: string; error?: string; details?: string[] } | nu
 
 function revalidateAll() {
   revalidatePath("/dashboard");
-  revalidatePath("/leaderboard");
   revalidatePath("/u/[username]", "page");
 }
 
@@ -349,7 +348,8 @@ export async function backfillMock(): Promise<FormState> {
   const r = await backfillMockHistory(90);
   revalidatePath("/admin/prices");
   revalidateAll();
-  return { ok: `Generated 90 days of history for ${r.items} item(s)` };
+  revalidatePath("/indices", "layout");
+  return { ok: `Generated 90 days of history for ${r.items} item(s) and ${r.indexRows.toLocaleString()} index readings` };
 }
 
 export async function clearMock(): Promise<FormState> {
@@ -357,5 +357,6 @@ export async function clearMock(): Promise<FormState> {
   const r = await clearMockData();
   revalidatePath("/admin/prices");
   revalidateAll();
-  return { ok: `Removed ${r.priceRows} mock price row(s) and past snapshots` };
+  revalidatePath("/indices", "layout");
+  return { ok: `Removed ${r.priceRows} mock price row(s), past snapshots and index readings` };
 }

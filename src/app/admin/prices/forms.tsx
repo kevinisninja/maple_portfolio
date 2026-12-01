@@ -211,7 +211,7 @@ export function MockTools() {
       <form
         action={clearAction}
         onSubmit={(e) => {
-          if (!confirm("Delete all mock prices and every past portfolio snapshot?")) e.preventDefault();
+          if (!confirm("Delete all mock prices, every past portfolio snapshot and all index readings?")) e.preventDefault();
         }}
       >
         <button className="btn-ghost w-full text-[var(--down)]" disabled={clearing}>

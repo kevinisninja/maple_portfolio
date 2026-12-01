@@ -1,5 +1,6 @@
 import { db, schema } from "@/db";
 import { refreshSnapshots } from "@/lib/portfolio";
+import { getCrateIndices, getTopIndex } from "@/lib/crates";
 import { ensureFreshPrices } from "@/lib/prices/cache";
 import { todayUtc } from "@/lib/dates";
 import { SERVERS } from "@/lib/servers";
@@ -12,7 +13,8 @@ export const maxDuration = 60;
  * holding/price edits keep that row up to date.
  *
  * If a price provider is configured, every held item is refreshed first so
- * each day starts from a fresh price.
+ * each day starts from a fresh price. Also records a reading for every crate
+ * index, so index charts have a point each day even without visitors.
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -23,5 +25,6 @@ export async function GET(request: Request) {
   const held = (await db.selectDistinct({ id: schema.holding.itemId }).from(schema.holding)).map((h) => h.id);
   const prices = await Promise.all(SERVERS.map((s) => ensureFreshPrices(s, held, { force: true, timeoutMs: 45_000 })));
   await refreshSnapshots();
+  await Promise.all(SERVERS.map((s) => Promise.all([getCrateIndices(s), getTopIndex(s)])));
   return Response.json({ ok: true, day: todayUtc(), prices: Object.fromEntries(SERVERS.map((s, i) => [s, prices[i]])) });
 }

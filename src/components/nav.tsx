@@ -13,8 +13,8 @@ export async function Nav() {
         <Link href="/items" className="text-sm hover:underline">
           Items
         </Link>
-        <Link href="/leaderboard" className="text-sm hover:underline">
-          Leaderboard
+        <Link href="/indices" className="text-sm hover:underline">
+          Indices
         </Link>
         {user ? (
           <>

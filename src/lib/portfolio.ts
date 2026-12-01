@@ -178,36 +178,6 @@ export async function getHistory(userId: string, days = 3650) {
     .orderBy(portfolioSnapshot.day);
 }
 
-/* ───────────── Leaderboard ───────────── */
-
-export type LeaderRow = {
-  username: string;
-  name: string;
-  image: string | null;
-  total_value: number;
-  item_count: number;
-  day: string;
-};
-
-export async function getLeaderboard(server: Server, limit = 100): Promise<LeaderRow[]> {
-  const res = await db.execute<LeaderRow>(sql`
-    SELECT * FROM (
-      SELECT DISTINCT ON (s.user_id)
-             p.username, u.name, u.image,
-             s.total_value::float8 AS total_value, s.item_count, s.day::text AS day
-      FROM portfolio_snapshot s
-      JOIN profile p ON p.user_id = s.user_id
-      JOIN "user" u ON u.id = s.user_id
-      WHERE p.is_public AND p.server = ${server} AND s.server = ${server}
-      ORDER BY s.user_id, s.day DESC
-    ) latest
-    WHERE total_value > 0
-    ORDER BY total_value DESC
-    LIMIT ${limit}
-  `);
-  return res.rows.map((r) => ({ ...r, total_value: Number(r.total_value) }));
-}
-
 /* ───────────── Import parsing ───────────── */
 
 /**

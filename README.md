@@ -1,6 +1,6 @@
 # Maple Portfolio
 
-Track the meso value of your MapleStory Classic items over time. Sign in with Google, list what you own, and see your net worth as a daily stock-style chart. Public profiles and a per-server leaderboard (Windia / Zenith).
+Track the meso value of your MapleStory Classic items over time. Sign in with Google, list what you own, and see your net worth as a daily stock-style chart. Public profiles, per-server prices (Windia / Zenith), and Mystery Fashion Crate market indices.
 
 **Stack:** Next.js 16 (App Router, server actions) · Better Auth (Google sign-in) · Postgres on Neon · Drizzle ORM · Recharts · Tailwind 4 · Vercel Cron
 
@@ -14,7 +14,8 @@ Track the meso value of your MapleStory Classic items over time. Sign in with Go
 | `item_price` | Price per item, per server, per UTC day; `source` is `manual` or the provider ID |
 | `holding` | What each user owns |
 | `price_refresh` | Feed cache bookkeeping: last fetch attempt, success and error per item and server |
-| `portfolio_snapshot` | Each user's total value per day, which drives the chart and leaderboard |
+| `portfolio_snapshot` | Each user's total value per day, which drives the portfolio chart |
+| `index_point` | Crate index values per server, one row per 15-minute bucket, which drive the index charts |
 
 - **Prices** come from two places, both stored in `item_price` (one row per item, server and UTC day):
   - **Manual:** admins enter them at `/admin/prices`, one at a time or by pasting `Item name, 45m` lines.
@@ -29,7 +30,7 @@ The code is in `src/lib/prices/`. A provider implements `PriceProvider` (`types.
 | `PRICE_PROVIDER` | Behavior |
 | --- | --- |
 | *(unset)* | Manual prices only |
-| `mock` | Fake prices that drift every 15 minutes, for testing the cache |
+| `mock` | Fake prices (60K–20M, mostly 60K–200K) that drift every 15 minutes, for testing the cache |
 | `mesos.watch` | Real feed. **Stub:** fill in the TODOs in `mesos-watch.ts`, set `IMPLEMENTED = true`, and add `MESOS_WATCH_API_KEY` |
 
 ## Item catalog
@@ -42,13 +43,27 @@ npm run items:build -- <path-to-extracted-items-folder>   # writes data/items.js
 
 Commit the result. Every deploy runs `scripts/seed-items.mjs` after migrations, which upserts every item by `game_id`; re-running it is safe. Only tradeable items are bundled; untradeable, quest and Cash Shop items are skipped. Admins can **remove** an item from its item page: game items become `hidden` (the seed never un-hides them, so they stay removed across deploys) and leave every portfolio. Custom items are deleted. Restore removed items from the Prices page. Item names are **not** unique (the game reuses some), so code keys on `id` or `game_id`. Imports accept a game ID in place of a name.
 
+## Crate indices
+
+`data/crates.json` holds every Mystery Fashion Crate's official drop table, transcribed from Nexon's probability posts (each crate's `source`). Nexon rewrites the rotating "Mystery Fashion Crate" post every rotation, so earlier rotations come from Wayback Machine copies (`archivedSource`). The post bodies are served as JSON from `https://g.nexonstatic.com/maplestory/cms/v1/general-posts/<id>`.
+
+- **Index value:** the meso sum of every item in a crate.
+- **Expected payout:** Σ drop rate × value, which is what one crate pays out on average.
+- **NX 100:** the sum of the 100 most valuable distinct items across all crates, re-picked on each reading.
+
+Unpriced items count as zero; the pages show how many items are priced. Index values are stored in `index_point` once per 15-minute bucket whenever an index page is viewed, and by the daily cron. **Generate mock history** on the Prices page also writes 30 days of readings.
+
+Each reward is matched to a game ID by name. Rewards added after the last client dump have `"gameId": null`. Re-running `npm run items:build` on a newer dump fills them in. Crates and crate rewards are bundled in the catalog even though they're Cash items, because players trade them. Five names exist twice in the client: Founder's White Jeans, Cat Hat, Sailor Outfit and White Label Ring, and Black Friday's Elizabeth Gloves. For these, `gameId` is a best guess and `altGameIds` lists the other ID, so check them in game.
+
+To add a crate, append an entry to `data/crates.json` (rates should sum to 100) and run `npm run items:build` so its items are in the catalog.
+
 ## Pages
 
 - `/`: landing page and top 10
 - `/dashboard`: your holdings, value chart, add/import items, profile settings
 - `/items` and `/items/<id>`: catalog search and browse, item detail with price history and stats
 - `/u/<username>`: public profile
-- `/leaderboard?server=windia|zenith`
+- `/indices`, `/indices/<crate>`, `/indices/top-100`: crate indices (see below)
 - `/admin/prices`: add items, set daily prices (only for emails in `ADMIN_EMAILS`)
 
 ## Setup

@@ -3,8 +3,13 @@
  * Convert an extracted item dump (tools/extract_items.py output) into the
  * app's bundled catalog:
  *   data/items.json        compact records for every named, tradeable item
- *                          (untradeable / quest / Cash Shop items are skipped)
+ *                          (untradeable / quest / Cash Shop items are skipped,
+ *                          except Mystery Fashion Crates and their rewards,
+ *                          which players trade)
  *   public/items/<id>.png  inventory icons (served from the CDN)
+ *
+ * Also fills in missing game IDs in data/crates.json: a crate reward with
+ * "gameId": null gets one once the dump has exactly one item with that name.
  *
  * Usage: node scripts/build-item-data.mjs <path-to-extracted-items-folder>
  * Re-run after a game patch, commit the result, and deploy — the deploy
@@ -21,6 +26,7 @@ if (!src || !fs.existsSync(path.join(src, "summary.json"))) {
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const outJson = path.join(root, "data", "items.json");
 const outIcons = path.join(root, "public", "items");
+const cratesPath = path.join(root, "data", "crates.json");
 
 const TABS = ["equip", "use", "setup", "etc", "cash", "deco"];
 
@@ -77,16 +83,45 @@ fs.mkdirSync(path.dirname(outJson), { recursive: true });
 fs.rmSync(outIcons, { recursive: true, force: true });
 fs.mkdirSync(outIcons, { recursive: true });
 
+const records = Object.fromEntries(TABS.map((tab) => [tab, JSON.parse(fs.readFileSync(path.join(src, `${tab}.json`), "utf8"))]));
+
+// Crate data: resolve rewards that had no game ID yet (e.g. added in a later patch).
+const crates = JSON.parse(fs.readFileSync(cratesPath, "utf8"));
+const idsByName = new Map();
+for (const tab of TABS) {
+  for (const r of records[tab]) {
+    const name = cleanText(r.name)?.toLowerCase();
+    if (name) idsByName.set(name, [...(idsByName.get(name) ?? []), r.id]);
+  }
+}
+const unresolved = [];
+let resolved = 0;
+for (const crate of crates) {
+  for (const reward of crate.items) {
+    if (reward.gameId != null) continue;
+    const ids = idsByName.get(reward.name.toLowerCase()) ?? [];
+    if (ids.length === 1) {
+      reward.gameId = ids[0];
+      resolved++;
+    } else {
+      unresolved.push(`${crate.slug}: ${reward.name}${ids.length > 1 ? ` (ambiguous: ${ids.join(", ")})` : ""}`);
+    }
+  }
+}
+if (resolved) fs.writeFileSync(cratesPath, formatCrates(crates));
+// Cash items normally have no player market, but crates and crate rewards are traded.
+const crateIds = new Set(crates.flatMap((c) => [c.gameId, ...c.items.map((i) => i.gameId)]).filter((id) => id != null));
+
 const items = [];
 const counts = {};
 let icons = 0;
 for (const tab of TABS) {
-  const records = JSON.parse(fs.readFileSync(path.join(src, `${tab}.json`), "utf8"));
-  for (const r of records) {
+  for (const r of records[tab]) {
     const name = cleanText(r.name);
     if (!name) continue; // unused client leftovers
     const info = r.data?.info ?? {};
-    const tradeable = !info.tradeBlock && !info.quest && !info.pquest && !info.cash && tab !== "cash";
+    const tradeable =
+      crateIds.has(r.id) || (!info.tradeBlock && !info.quest && !info.pquest && !info.cash && tab !== "cash");
     if (!tradeable) continue; // can't be traded between players, so it has no market price
 
     let stats;
@@ -123,3 +158,22 @@ items.sort((a, b) => a.id - b.id);
 fs.writeFileSync(outJson, JSON.stringify(items));
 const tradeable = items.filter((i) => i.tradeable).length;
 console.log(`Wrote ${items.length} items (${tradeable} tradeable) and ${icons} icons`, counts);
+const missingCrateItems = [...crateIds].filter((id) => !items.some((i) => i.id === id));
+if (missingCrateItems.length) console.warn(`Crate item IDs not in the dump: ${missingCrateItems.join(", ")}`);
+if (resolved) console.log(`Filled in ${resolved} crate reward game ID(s) in data/crates.json`);
+if (unresolved.length) console.warn(`${unresolved.length} crate reward(s) still have no game ID:\n  ${unresolved.join("\n  ")}`);
+
+/** JSON with one crate reward per line, matching the committed file's layout. */
+function formatCrates(list) {
+  const rewards = [];
+  const json = JSON.stringify(
+    list,
+    (key, value) => (key === "items" ? value.map((v) => `@@${rewards.push(v) - 1}@@`) : value),
+    2,
+  );
+  const inline = (v) =>
+    `{ ${Object.entries(v)
+      .map(([k, x]) => `${JSON.stringify(k)}: ${Array.isArray(x) ? `[${x.join(", ")}]` : JSON.stringify(x)}`)
+      .join(", ")} }`;
+  return json.replace(/"@@(\d+)@@"/g, (_, i) => inline(rewards[Number(i)])) + "\n";
+}

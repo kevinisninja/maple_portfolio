@@ -190,3 +190,23 @@ export const portfolioSnapshot = pgTable(
     index("snapshot_day_server_idx").on(t.day, t.server),
   ],
 );
+
+/**
+ * Market index values (crate indices, NX 100) per server, one row per 15-minute
+ * bucket. Written when an index is viewed with fresh prices (and by the mock
+ * backfill); drives the 1H / 1D / 7D / 30D index charts.
+ */
+export const indexPoint = pgTable(
+  "index_point",
+  {
+    /** "crate:<slug>" or "top-100". */
+    key: text("key").notNull(),
+    server: serverEnum("server").notNull(),
+    /** Start of the 15-minute bucket. */
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    value: bigint("value", { mode: "number" }).notNull(),
+    /** Crates only: expected payout per crate (Σ rate × price). */
+    expected: bigint("expected", { mode: "number" }),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.server, t.at] })],
+);
