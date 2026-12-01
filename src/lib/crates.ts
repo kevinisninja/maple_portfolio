@@ -41,6 +41,8 @@ export const crateKey = (slug: string) => `crate:${slug}`;
 /** Index points are stored per 15-minute bucket (the price cache TTL). */
 export const INDEX_BUCKET_MS = 15 * 60 * 1000;
 const HISTORY_DAYS = 30;
+/** Sparkline smoothing: average index readings over 8-hour windows (~90 points per 30 days). */
+const COARSE_WINDOW_S = 8 * 3600;
 
 export function getCrate(slug: string): Crate | undefined {
   return CRATES.find((c) => c.slug === slug);
@@ -98,21 +100,23 @@ function textArray(values: string[]) {
 
 /**
  * Stored points for these index keys over the last 30 days, oldest first.
- * `coarse` keeps one point per 4 hours (for sparklines). Also returns each
- * key's value as of 24 hours ago, for the day change.
+ * `coarse` averages each 8-hour window into one point, a smooth line for
+ * sparklines. Also returns each key's value as of 24 hours ago, for the day change.
  */
 async function loadPoints(server: Server, keys: string[], { coarse = false } = {}) {
   type Row = { key: string; t: number; value: number; expected: number | null };
   const cols = sql`key, (extract(epoch FROM at) * 1000)::float8 AS t, value::float8 AS value, expected::float8 AS expected`;
   const where = sql`server = ${server} AND key = ANY(${textArray(keys)})`;
+  // Inlined (not a bind parameter) so the SELECT and GROUP BY expressions match.
+  const windowS = sql.raw(String(COARSE_WINDOW_S));
+  const window = sql`floor(extract(epoch FROM at) / ${windowS})`;
   const [series, dayAgo] = await Promise.all([
     db.execute<Row>(
       coarse
-        ? sql`SELECT * FROM (
-            SELECT DISTINCT ON (key, floor(extract(epoch FROM at) / 14400)) ${cols}
+        ? sql`SELECT key, (${window} * ${windowS} * 1000)::float8 AS t,
+                avg(value)::float8 AS value, avg(expected)::float8 AS expected
             FROM index_point WHERE ${where} AND at >= now() - ${`${HISTORY_DAYS} days`}::interval
-            ORDER BY key, floor(extract(epoch FROM at) / 14400), at DESC
-          ) x ORDER BY t`
+            GROUP BY key, ${window} ORDER BY t`
         : sql`SELECT ${cols} FROM index_point
             WHERE ${where} AND at >= now() - ${`${HISTORY_DAYS} days`}::interval ORDER BY at`,
     ),
