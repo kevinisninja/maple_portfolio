@@ -41,6 +41,8 @@ The catalog comes from the game client's datamined item dump (`tools/extract_ite
 npm run items:build -- <path-to-extracted-items-folder>   # writes data/items.json + public/items/<id>.png
 ```
 
+Items added after the last full dump can go in `data/item-supplements/<name>/`, using the dump's layout (`<tab>.json` plus `<tab>/icons/<id>.png`). The build merges every supplement over the dump. `2026-11-black-friday/` holds the Black Friday crate and 13 crate rewards; delete it once a newer dump includes them.
+
 Commit the result. Every deploy runs `scripts/seed-items.mjs` after migrations, which upserts every item by `game_id`; re-running it is safe. Only tradeable items are bundled; untradeable, quest and Cash Shop items are skipped. Admins can **remove** an item from its item page: game items become `hidden` (the seed never un-hides them, so they stay removed across deploys) and leave every portfolio. Custom items are deleted. Restore removed items from the Prices page. Item names are **not** unique (the game reuses some), so code keys on `id` or `game_id`. Imports accept a game ID in place of a name.
 
 ## Crate indices
@@ -53,7 +55,7 @@ Commit the result. Every deploy runs `scripts/seed-items.mjs` after migrations, 
 
 Unpriced items count as zero; the pages show how many items are priced. Index values are stored in `index_point` once per 15-minute bucket whenever an index page is viewed, and by the daily cron. **Generate mock history** on the Prices page also writes 30 days of readings.
 
-Each reward is matched to a game ID by name. Rewards added after the last client dump have `"gameId": null`. Re-running `npm run items:build` on a newer dump fills them in. Crates and crate rewards are bundled in the catalog even though they're Cash items, because players trade them. Five names exist twice in the client: Founder's White Jeans, Cat Hat, Sailor Outfit and White Label Ring, and Black Friday's Elizabeth Gloves. For these, `gameId` is a best guess and `altGameIds` lists the other ID, so check them in game.
+Each reward is matched to a game ID by name. Rewards added after the last client dump have `"gameId": null`. Re-running `npm run items:build` on a newer dump, or with a supplement folder, fills them in. Crates and crate rewards are bundled in the catalog even though they're Cash items, because players trade them. Five names exist twice in the client: Founder's White Jeans, Cat Hat, Sailor Outfit and White Label Ring, and Black Friday's Elizabeth Gloves. For these, `gameId` is a best guess and `altGameIds` lists the other ID, so check them in game.
 
 To add a crate, append an entry to `data/crates.json` (rates should sum to 100) and run `npm run items:build` so its items are in the catalog.
 

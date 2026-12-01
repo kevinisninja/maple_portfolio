@@ -1,0 +1,18 @@
+[
+ {
+  "id": 5222003,
+  "tab": "cash",
+  "category": "Cash",
+  "subcategory": "0522",
+  "name": "Black Friday Mystery Fashion Crate",
+  "desc": "This box grants one random Equip item. The box contains only permanent items and can be traded to other players. \\r\\n\\r\\n#cIf you get something you don't want, you can sell it to other players or right-click to exchange it for Aurora Stamps.#",
+  "icon": "cash/icons/5222003.png",
+  "source": "Item/Cash/0522.img/05222003",
+  "group": "0522",
+  "data": {
+   "info": {
+    "cash": 1
+   }
+  }
+ }
+]

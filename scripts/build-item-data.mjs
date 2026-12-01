@@ -8,8 +8,12 @@
  *                          which players trade)
  *   public/items/<id>.png  inventory icons (served from the CDN)
  *
- * Also fills in missing game IDs in data/crates.json: a crate reward with
- * "gameId": null gets one once the dump has exactly one item with that name.
+ * Folders under data/item-supplements/ (same layout: <tab>.json plus
+ * <tab>/icons/) are merged over the dump, record by record, for items added
+ * after the last full dump.
+ *
+ * Also fills in missing game IDs in data/crates.json: a crate or crate reward
+ * with "gameId": null gets one once exactly one item has that name.
  *
  * Usage: node scripts/build-item-data.mjs <path-to-extracted-items-folder>
  * Re-run after a game patch, commit the result, and deploy — the deploy
@@ -27,6 +31,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const outJson = path.join(root, "data", "items.json");
 const outIcons = path.join(root, "public", "items");
 const cratesPath = path.join(root, "data", "crates.json");
+const supplementsDir = path.join(root, "data", "item-supplements");
 
 const TABS = ["equip", "use", "setup", "etc", "cash", "deco"];
 
@@ -83,7 +88,24 @@ fs.mkdirSync(path.dirname(outJson), { recursive: true });
 fs.rmSync(outIcons, { recursive: true, force: true });
 fs.mkdirSync(outIcons, { recursive: true });
 
-const records = Object.fromEntries(TABS.map((tab) => [tab, JSON.parse(fs.readFileSync(path.join(src, `${tab}.json`), "utf8"))]));
+// The dump, then each supplement (alphabetically) on top; later folders win per item ID.
+const sources = [
+  src,
+  ...(fs.existsSync(supplementsDir)
+    ? fs.readdirSync(supplementsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(supplementsDir, d.name)).sort()
+    : []),
+];
+const records = {};
+for (const tab of TABS) {
+  const byId = new Map();
+  for (const dir of sources) {
+    const file = path.join(dir, `${tab}.json`);
+    if (!fs.existsSync(file)) continue;
+    for (const r of JSON.parse(fs.readFileSync(file, "utf8"))) byId.set(r.id, { ...r, baseDir: dir });
+  }
+  records[tab] = [...byId.values()];
+}
+if (sources.length > 1) console.log(`Merged ${sources.length - 1} supplement folder(s) from data/item-supplements/`);
 
 // Crate data: resolve rewards that had no game ID yet (e.g. added in a later patch).
 const crates = JSON.parse(fs.readFileSync(cratesPath, "utf8"));
@@ -97,6 +119,13 @@ for (const tab of TABS) {
 const unresolved = [];
 let resolved = 0;
 for (const crate of crates) {
+  if (crate.gameId == null) {
+    const ids = idsByName.get(crate.name.toLowerCase()) ?? [];
+    if (ids.length === 1) {
+      crate.gameId = ids[0];
+      resolved++;
+    }
+  }
   for (const reward of crate.items) {
     if (reward.gameId != null) continue;
     const ids = idsByName.get(reward.name.toLowerCase()) ?? [];
@@ -132,7 +161,7 @@ for (const tab of TABS) {
 
     let hasIcon = false;
     if (r.icon) {
-      const from = path.join(src, r.icon);
+      const from = path.join(r.baseDir, r.icon);
       if (fs.existsSync(from)) {
         fs.copyFileSync(from, path.join(outIcons, `${r.id}.png`));
         hasIcon = true;
@@ -160,7 +189,7 @@ const tradeable = items.filter((i) => i.tradeable).length;
 console.log(`Wrote ${items.length} items (${tradeable} tradeable) and ${icons} icons`, counts);
 const missingCrateItems = [...crateIds].filter((id) => !items.some((i) => i.id === id));
 if (missingCrateItems.length) console.warn(`Crate item IDs not in the dump: ${missingCrateItems.join(", ")}`);
-if (resolved) console.log(`Filled in ${resolved} crate reward game ID(s) in data/crates.json`);
+if (resolved) console.log(`Filled in ${resolved} crate / crate reward game ID(s) in data/crates.json`);
 if (unresolved.length) console.warn(`${unresolved.length} crate reward(s) still have no game ID:\n  ${unresolved.join("\n  ")}`);
 
 /** JSON with one crate reward per line, matching the committed file's layout. */
