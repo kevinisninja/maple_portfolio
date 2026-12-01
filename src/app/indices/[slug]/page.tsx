@@ -19,16 +19,16 @@ import { ServerTabs } from "@/components/server-tabs";
 import { IndexChart } from "@/components/index-chart";
 import { PriceDistribution } from "@/components/price-distribution";
 import { Change } from "@/components/change";
+import { SortHeader } from "@/components/sort-header";
+import { tableSort, withQuery } from "@/lib/table-sort";
 
-/** Ascending comparators; `first` is the direction a column sorts in when first clicked. */
-const SORTS = {
-  name: { first: "asc", cmp: (a: IndexRow, b: IndexRow) => a.name.localeCompare(b.name) },
-  value: { first: "desc", cmp: (a: IndexRow, b: IndexRow) => a.price! - b.price! },
-  rate: { first: "desc", cmp: (a: IndexRow, b: IndexRow) => a.rate - b.rate },
-} as const;
-type SortKey = keyof typeof SORTS;
-type Dir = "asc" | "desc";
-const DEFAULT_SORT: SortKey = "rate";
+/** Ascending comparators per sortable column. */
+const COMPARE = {
+  name: (a: IndexRow, b: IndexRow) => a.name.localeCompare(b.name),
+  value: (a: IndexRow, b: IndexRow) => a.price! - b.price!,
+  rate: (a: IndexRow, b: IndexRow) => a.rate - b.rate,
+};
+type SortKey = keyof typeof COMPARE;
 
 export async function generateMetadata(props: PageProps<"/indices/[slug]">) {
   const crate = getCrate((await props.params).slug);
@@ -41,15 +41,12 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
   const sp = await props.searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const serverParam = one(sp.server);
-  const sortParam = one(sp.sort);
-  const sort: SortKey = sortParam && sortParam in SORTS ? (sortParam as SortKey) : DEFAULT_SORT;
-  const dirParam = one(sp.dir);
-  const dir: Dir = dirParam === "asc" || dirParam === "desc" ? dirParam : SORTS[sort].first;
+  const ts = tableSort({ sort: one(sp.sort), dir: one(sp.dir) }, { name: "asc", value: "desc", rate: "desc" }, "rate");
+  const sort = ts.sort!;
   const { server } = await resolveServer(serverParam);
   const today = todayUtc();
 
   const [{ rows, now, dayAgo, history, asOf }] = await getCrateIndices(server, [crate]);
-  const sign = dir === "asc" ? 1 : -1;
   const sorted = rows
     .map((r, i) => ({ r, i }))
     .sort((a, b) => {
@@ -57,35 +54,18 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
       if (sort === "value" && (a.r.price == null || b.r.price == null)) {
         return Number(a.r.price == null) - Number(b.r.price == null) || a.i - b.i;
       }
-      return sign * SORTS[sort].cmp(a.r, b.r) || a.i - b.i; // tie-break: official table order
+      return ts.sign * COMPARE[sort](a.r, b.r) || a.i - b.i; // tie-break: official table order
     })
     .map((x) => x.r);
   const unmatched = rows.filter((r) => r.itemId == null).length;
-  /** Clicking the active column flips its direction; another column starts at its default. */
-  const sortHref = (k: SortKey) => {
-    const nextDir: Dir = k === sort ? (dir === "asc" ? "desc" : "asc") : SORTS[k].first;
-    const isDefault = k === DEFAULT_SORT && nextDir === SORTS[k].first;
-    const qs = new URLSearchParams(
-      Object.entries({ server: serverParam, sort: isDefault ? undefined : k, dir: isDefault ? undefined : nextDir }).filter(
-        (e): e is [string, string] => e[1] != null,
-      ),
-    ).toString();
-    return `/indices/${crate.slug}${qs ? `?${qs}` : ""}`;
-  };
-  const sortParams = sort === DEFAULT_SORT && dir === SORTS[sort].first ? {} : { sort, dir };
   const header = (k: SortKey, label: string, numeric = false) => (
-    <th className={numeric ? "num" : undefined} aria-sort={k === sort ? (dir === "asc" ? "ascending" : "descending") : "none"}>
-      <Link
-        href={sortHref(k)}
-        scroll={false}
-        className={`inline-flex items-center gap-1 hover:text-[var(--foreground)] ${k === sort ? "text-[var(--foreground)]" : ""}`}
-      >
-        {label}
-        <span aria-hidden className={k === sort ? "" : "opacity-0"}>
-          {k === sort && dir === "asc" ? "▲" : "▼"}
-        </span>
-      </Link>
-    </th>
+    <SortHeader
+      label={label}
+      numeric={numeric}
+      active={k === sort}
+      dir={ts.dir}
+      href={withQuery(`/indices/${crate.slug}`, { server: serverParam, ...ts.next(k) })}
+    />
   );
 
   return (
@@ -104,7 +84,7 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
               </p>
             </div>
           </div>
-          <ServerTabs server={server} base={`/indices/${crate.slug}`} params={sortParams} />
+          <ServerTabs server={server} base={`/indices/${crate.slug}`} params={ts.current} />
         </div>
 
         {now ? (
@@ -115,19 +95,14 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
               now={asOf}
               title={`Index value · ${SERVER_LABELS[server]}`}
             />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Stat label="Expected payout per crate" hint="Σ drop rate × value · change over 24h">
-                <span title={fullMesos(now.expected)}>{mesos(now.expected)}</span>
-                {dayAgo?.expected != null && (
-                  <span className="ml-2 text-sm font-normal">
-                    <Change cur={now.expected} prev={dayAgo.expected} showAbs={false} />
-                  </span>
-                )}
-              </Stat>
-              <Stat label="Items priced" hint={`${formatRate(now.coverage)} of drops`}>
-                {now.priced} / {rows.length}
-              </Stat>
-            </div>
+            <Stat label="Expected payout per crate" hint="Σ drop rate × value · change over 24h">
+              <span title={fullMesos(now.expected)}>{mesos(now.expected)}</span>
+              {dayAgo?.expected != null && (
+                <span className="ml-2 text-sm font-normal">
+                  <Change cur={now.expected} prev={dayAgo.expected} showAbs={false} />
+                </span>
+              )}
+            </Stat>
             <PriceDistribution buckets={priceDistribution(rows)} showRate />
           </>
         ) : (

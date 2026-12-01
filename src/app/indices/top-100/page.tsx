@@ -7,15 +7,35 @@ import { ItemIcon } from "@/components/item-icon";
 import { ServerTabs } from "@/components/server-tabs";
 import { IndexChart } from "@/components/index-chart";
 import { PriceDistribution } from "@/components/price-distribution";
+import { SortHeader } from "@/components/sort-header";
+import { tableSort, withQuery } from "@/lib/table-sort";
 
 export const metadata = { title: `NX ${TOP_N} · Maple Portfolio` };
 
 export default async function TopIndexPage(props: PageProps<"/indices/top-100">) {
   const sp = await props.searchParams;
-  const serverParam = Array.isArray(sp.server) ? sp.server[0] : sp.server;
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const serverParam = one(sp.server);
+  // Rank and value sort the same way; rank reads naturally ascending (#1 first).
+  const ts = tableSort({ sort: one(sp.sort), dir: one(sp.dir) }, { rank: "asc", name: "asc", value: "desc" }, "rank");
   const { server } = await resolveServer(serverParam);
   const qs = serverParam ? `?server=${serverParam}` : "";
   const { rows, value, universe, history, asOf } = await getTopIndex(server);
+  const ranked = rows.map((r, i) => ({ ...r, rank: i + 1 }));
+  const sorted =
+    ts.sort === "name"
+      ? [...ranked].sort((a, b) => ts.sign * a.name.localeCompare(b.name) || a.rank - b.rank)
+      : [...ranked].sort((a, b) => (ts.sort === "rank" ? ts.sign : -ts.sign) * (a.rank - b.rank));
+  const header = (k: "rank" | "name" | "value", label: string, numeric = false, className = "") => (
+    <SortHeader
+      label={label}
+      numeric={numeric}
+      className={className}
+      active={ts.sort === k}
+      dir={ts.dir}
+      href={withQuery("/indices/top-100", { server: serverParam, ...ts.next(k) })}
+    />
+  );
 
   return (
     <div className="space-y-8">
@@ -27,7 +47,7 @@ export default async function TopIndexPage(props: PageProps<"/indices/top-100">)
             {universe} items and re-ranked on each day&apos;s prices.
           </p>
         </div>
-        <ServerTabs server={server} base="/indices/top-100" />
+        <ServerTabs server={server} base="/indices/top-100" params={ts.current} />
       </div>
 
       {value != null ? (
@@ -45,17 +65,17 @@ export default async function TopIndexPage(props: PageProps<"/indices/top-100">)
             <table className="table">
               <thead>
                 <tr>
-                  <th className="num w-10">#</th>
-                  <th>Item</th>
+                  {header("rank", "#", true, "w-14")}
+                  {header("name", "Item")}
                   <th className="hidden sm:table-cell">Drops from</th>
-                  <th className="num">Value</th>
+                  {header("value", "Value", true)}
                   <th className="num">Weight</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r, i) => (
+                {sorted.map((r) => (
                   <tr key={r.gameId}>
-                    <td className="num text-[var(--muted)]">{i + 1}</td>
+                    <td className="num text-[var(--muted)]">{r.rank}</td>
                     <td>
                       <Link href={`/items/${r.itemId}${qs}`} className="flex items-center gap-3">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--background)]">

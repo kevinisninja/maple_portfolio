@@ -8,12 +8,17 @@ import { Change } from "@/components/change";
 import { ItemIcon } from "@/components/item-icon";
 import { ServerTabs } from "@/components/server-tabs";
 import { Sparkline } from "@/components/sparkline";
+import { SortHeader } from "@/components/sort-header";
+import { tableSort, withQuery } from "@/lib/table-sort";
 
 export const metadata = { title: "Indices · Maple Portfolio" };
 
 export default async function IndicesPage(props: PageProps<"/indices">) {
   const sp = await props.searchParams;
-  const serverParam = Array.isArray(sp.server) ? sp.server[0] : sp.server;
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const serverParam = one(sp.server);
+  // No sort param: on-sale crates first, then newest.
+  const ts = tableSort({ sort: one(sp.sort), dir: one(sp.dir) }, { name: "asc", value: "desc", expected: "desc" });
   const { server } = await resolveServer(serverParam);
   const today = todayUtc();
   const qs = serverParam ? `?server=${serverParam}` : "";
@@ -21,10 +26,32 @@ export default async function IndicesPage(props: PageProps<"/indices">) {
   const crates = [...CRATES].sort(
     (a, b) => Number(isOnSale(b, today)) - Number(isOnSale(a, today)) || b.availableFrom.localeCompare(a.availableFrom),
   );
-  const [top, indices] = await Promise.all([
+  const [top, unsorted] = await Promise.all([
     getTopIndex(server, { coarse: true }),
     getCrateIndices(server, crates, { coarse: true }),
   ]);
+  const measure = (x: (typeof unsorted)[number]) =>
+    ts.sort === "value" ? x.now?.value : ts.sort === "expected" ? x.now?.expected : undefined;
+  const indices =
+    ts.sort === "name"
+      ? [...unsorted].sort((a, b) => ts.sign * a.crate.name.localeCompare(b.crate.name))
+      : ts.sort
+        ? // Unpriced crates stay last either way.
+          [...unsorted].sort((a, b) => {
+            const x = measure(a);
+            const y = measure(b);
+            return x == null || y == null ? Number(x == null) - Number(y == null) : ts.sign * (x - y);
+          })
+        : unsorted;
+  const header = (k: "name" | "value" | "expected", label: string) => (
+    <SortHeader
+      label={label}
+      numeric={k !== "name"}
+      active={ts.sort === k}
+      dir={ts.dir}
+      href={withQuery("/indices", { server: serverParam, ...ts.next(k) })}
+    />
+  );
   const spark = (history: { value: number }[], live: number | null | undefined) => [
     ...history.map((p) => p.value),
     ...(live != null ? [live] : []),
@@ -39,7 +66,7 @@ export default async function IndicesPage(props: PageProps<"/indices">) {
             Mystery Fashion Crates as market indices · prices on {SERVER_LABELS[server]}
           </p>
         </div>
-        <ServerTabs server={server} base="/indices" />
+        <ServerTabs server={server} base="/indices" params={ts.current} />
       </div>
 
       <Link
@@ -69,14 +96,10 @@ export default async function IndicesPage(props: PageProps<"/indices">) {
         <table className="table">
           <thead>
             <tr>
-              <th>Crate</th>
+              {header("name", "Crate")}
               <th className="hidden sm:table-cell">30D</th>
-              <th className="num" title="Meso sum of every item in the crate">
-                Index value
-              </th>
-              <th className="num" title="Σ drop rate × value: what one crate pays out on average">
-                Expected payout
-              </th>
+              {header("value", "Index value")}
+              {header("expected", "Expected payout")}
             </tr>
           </thead>
           <tbody>
