@@ -169,8 +169,6 @@ export type IndexRow = CrateReward & {
   itemId: number | null;
   iconUrl: string | null;
   price: number | null;
-  /** rate × price in mesos (rate as a fraction): this item's part of the expected payout. */
-  contribution: number | null;
 };
 
 export type CrateIndex = {
@@ -208,7 +206,6 @@ export async function getCrateIndices(
         itemId: it?.id ?? null,
         iconUrl: it?.iconUrl ?? null,
         price,
-        contribution: price != null ? (reward.rate / 100) * price : null,
       };
     });
     return {

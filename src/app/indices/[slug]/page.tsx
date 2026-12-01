@@ -20,13 +20,15 @@ import { IndexChart } from "@/components/index-chart";
 import { PriceDistribution } from "@/components/price-distribution";
 import { Change } from "@/components/change";
 
+/** Ascending comparators; `first` is the direction a column sorts in when first clicked. */
 const SORTS = {
-  rate: { label: "Probability", cmp: (a: IndexRow, b: IndexRow) => b.rate - a.rate },
-  value: { label: "Value", cmp: (a: IndexRow, b: IndexRow) => (b.price ?? -1) - (a.price ?? -1) },
-  share: { label: "Rate × value", cmp: (a: IndexRow, b: IndexRow) => (b.contribution ?? -1) - (a.contribution ?? -1) },
-  name: { label: "Item", cmp: (a: IndexRow, b: IndexRow) => a.name.localeCompare(b.name) },
+  name: { first: "asc", cmp: (a: IndexRow, b: IndexRow) => a.name.localeCompare(b.name) },
+  value: { first: "desc", cmp: (a: IndexRow, b: IndexRow) => a.price! - b.price! },
+  rate: { first: "desc", cmp: (a: IndexRow, b: IndexRow) => a.rate - b.rate },
 } as const;
 type SortKey = keyof typeof SORTS;
+type Dir = "asc" | "desc";
+const DEFAULT_SORT: SortKey = "rate";
 
 export async function generateMetadata(props: PageProps<"/indices/[slug]">) {
   const crate = getCrate((await props.params).slug);
@@ -39,22 +41,52 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
   const sp = await props.searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const serverParam = one(sp.server);
-  const sort: SortKey = one(sp.sort) && one(sp.sort)! in SORTS ? (one(sp.sort) as SortKey) : "rate";
+  const sortParam = one(sp.sort);
+  const sort: SortKey = sortParam && sortParam in SORTS ? (sortParam as SortKey) : DEFAULT_SORT;
+  const dirParam = one(sp.dir);
+  const dir: Dir = dirParam === "asc" || dirParam === "desc" ? dirParam : SORTS[sort].first;
   const { server } = await resolveServer(serverParam);
   const today = todayUtc();
 
   const [{ rows, now, dayAgo, history, asOf }] = await getCrateIndices(server, [crate]);
-  // Stable tie-break: official table order.
-  const sorted = rows.map((r, i) => ({ r, i })).sort((a, b) => SORTS[sort].cmp(a.r, b.r) || a.i - b.i).map((x) => x.r);
+  const sign = dir === "asc" ? 1 : -1;
+  const sorted = rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => {
+      // Unpriced items stay at the bottom in either direction when sorting by value.
+      if (sort === "value" && (a.r.price == null || b.r.price == null)) {
+        return Number(a.r.price == null) - Number(b.r.price == null) || a.i - b.i;
+      }
+      return sign * SORTS[sort].cmp(a.r, b.r) || a.i - b.i; // tie-break: official table order
+    })
+    .map((x) => x.r);
   const unmatched = rows.filter((r) => r.itemId == null).length;
-  const href = (over: Record<string, string | undefined>) => {
+  /** Clicking the active column flips its direction; another column starts at its default. */
+  const sortHref = (k: SortKey) => {
+    const nextDir: Dir = k === sort ? (dir === "asc" ? "desc" : "asc") : SORTS[k].first;
+    const isDefault = k === DEFAULT_SORT && nextDir === SORTS[k].first;
     const qs = new URLSearchParams(
-      Object.entries({ server: serverParam, sort: sort === "rate" ? undefined : sort, ...over }).filter(
+      Object.entries({ server: serverParam, sort: isDefault ? undefined : k, dir: isDefault ? undefined : nextDir }).filter(
         (e): e is [string, string] => e[1] != null,
       ),
     ).toString();
     return `/indices/${crate.slug}${qs ? `?${qs}` : ""}`;
   };
+  const sortParams = sort === DEFAULT_SORT && dir === SORTS[sort].first ? {} : { sort, dir };
+  const header = (k: SortKey, label: string, numeric = false) => (
+    <th className={numeric ? "num" : undefined} aria-sort={k === sort ? (dir === "asc" ? "ascending" : "descending") : "none"}>
+      <Link
+        href={sortHref(k)}
+        scroll={false}
+        className={`inline-flex items-center gap-1 hover:text-[var(--foreground)] ${k === sort ? "text-[var(--foreground)]" : ""}`}
+      >
+        {label}
+        <span aria-hidden className={k === sort ? "" : "opacity-0"}>
+          {k === sort && dir === "asc" ? "▲" : "▼"}
+        </span>
+      </Link>
+    </th>
+  );
 
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_300px]">
@@ -72,7 +104,7 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
               </p>
             </div>
           </div>
-          <ServerTabs server={server} base={`/indices/${crate.slug}`} params={{ sort: sort === "rate" ? undefined : sort }} />
+          <ServerTabs server={server} base={`/indices/${crate.slug}`} params={sortParams} />
         </div>
 
         {now ? (
@@ -105,36 +137,14 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
         )}
 
         <section className="space-y-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-semibold">Contents</h2>
-            <nav className="flex gap-1 text-xs" aria-label="Sort by">
-              <span className="py-1 text-[var(--muted)]">Sort:</span>
-              {(Object.keys(SORTS) as SortKey[]).map((k) => (
-                <Link
-                  key={k}
-                  href={href({ sort: k === "rate" ? undefined : k })}
-                  aria-current={k === sort ? "true" : undefined}
-                  className={`rounded-full border px-2.5 py-0.5 ${
-                    k === sort
-                      ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                      : "border-[var(--border)] hover:border-[var(--foreground)]"
-                  }`}
-                >
-                  {SORTS[k].label}
-                </Link>
-              ))}
-            </nav>
-          </div>
+          <h2 className="font-semibold">Contents</h2>
           <div className="card overflow-x-auto p-0">
             <table className="table">
               <thead>
                 <tr>
-                  <th>Item</th>
-                  <th className="num">Value</th>
-                  <th className="num">Probability</th>
-                  <th className="num" title="Drop rate × value: this item's part of the expected payout">
-                    Rate × value
-                  </th>
+                  {header("name", "Item")}
+                  {header("value", "Value", true)}
+                  {header("rate", "Probability", true)}
                 </tr>
               </thead>
               <tbody>
@@ -164,7 +174,6 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
                       {r.price != null ? mesos(r.price) : <span className="text-[var(--muted)]">—</span>}
                     </td>
                     <td className="num">{formatRate(r.rate)}</td>
-                    <td className="num text-[var(--muted)]">{mesos(r.contribution == null ? null : Math.round(r.contribution))}</td>
                   </tr>
                 ))}
               </tbody>
