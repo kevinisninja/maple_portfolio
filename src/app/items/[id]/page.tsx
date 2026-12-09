@@ -16,7 +16,9 @@ import { AddHoldingForm } from "@/components/holding-forms";
 import { RemoveItemButton } from "@/components/remove-item-button";
 import { isAdmin } from "@/lib/auth";
 import { restoreItem } from "@/app/actions";
-import { describeRoll, getMarketState, type MarketView } from "@/lib/market/queries";
+import { describeRoll, getMarketState, getPriceData, parseRollFilter, searchRolls, type MarketView } from "@/lib/market/queries";
+import { canViewMarketDetail } from "@/lib/access";
+import { PriceDataTable, RollSearch } from "@/components/market-detail";
 
 async function loadItem(idParam: string) {
   const id = Number(idParam);
@@ -49,6 +51,16 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
     getMarketState(it.id, server),
   ]);
   const isGearWithSlots = (it.stats?.tuc ?? 0) > 0;
+  // Market detail: per-day sources and volume, and equipment roll search.
+  const detail = canViewMarketDetail(user);
+  const rollFilter = parseRollFilter(sp);
+  const searched = Object.keys(rollFilter.min).length + Object.keys(rollFilter.max).length > 0;
+  const [priceData, rolls] = detail
+    ? await Promise.all([
+        getPriceData(it.id, server),
+        isGearWithSlots && searched ? searchRolls(it.id, server, rollFilter) : null,
+      ])
+    : [null, null];
   const current = prices.get(it.id);
   const history = (histories.get(it.id) ?? []).map((p) => ({ day: p.day, value: p.price }));
   // jsonb doesn't preserve key order, so present stats in STAT_LABELS order (requirements first).
@@ -103,6 +115,20 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
         )}
 
         {market && <MarketSection market={market} gear={isGearWithSlots} />}
+
+        {priceData && <PriceDataTable rows={priceData} gear={isGearWithSlots} />}
+
+        {detail && isGearWithSlots && (
+          <RollSearch
+            action={`/items/${it.id}`}
+            hidden={serverParam ? { server: serverParam } : {}}
+            filter={rollFilter}
+            daily={rolls?.daily ?? []}
+            matches={rolls?.matches ?? []}
+            totalSales={rolls?.totalSales ?? 0}
+            searched={searched}
+          />
+        )}
 
         {(stats.length > 0 || it.description || !!it.npcPrice) && (
           <section className="grid gap-8 sm:grid-cols-2">

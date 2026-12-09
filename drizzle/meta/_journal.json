@@ -71,6 +71,20 @@
       "when": 1796827592742,
       "tag": "0009_current_price",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796828586780,
+      "tag": "0010_roll_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796828797014,
+      "tag": "0011_relabel_sales_history",
+      "breakpoints": true
     }
   ]
 }

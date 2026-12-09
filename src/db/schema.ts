@@ -140,6 +140,8 @@ export const itemPrice = pgTable(
     day: date("day", { mode: "string" }).notNull(),
     price: bigint("price", { mode: "number" }).notNull(),
     source: text("source").notNull().default("manual"),
+    /** Sales behind this price (7-day sales for a 7-day median, that day's sales for a sales median). */
+    volume: integer("volume"),
     updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -323,3 +325,28 @@ export const syncState = pgTable("sync_state", {
   value: jsonb("value").$type<unknown>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Equipment only: daily sales summary per distinct copy (identical stats and slots
+ * left), so prices of particular rolls, scrolled or clean, can be looked up over
+ * time. `rollKey` is the copy's stats as canonical JSON (zero stats dropped, keys
+ * sorted, slots included). Built like sale_day: the page that saw most of a day wins.
+ */
+export const saleRollDay = pgTable(
+  "sale_roll_day",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => item.id, { onDelete: "cascade" }),
+    server: serverEnum("server").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    rollKey: text("roll_key").notNull(),
+    stats: jsonb("stats").$type<Record<string, number>>().notNull(),
+    grade: text("grade").notNull(),
+    sales: integer("sales").notNull(),
+    median: bigint("median", { mode: "number" }).notNull(),
+    low: bigint("low", { mode: "number" }).notNull(),
+    high: bigint("high", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.server, t.day, t.rollKey] })],
+);

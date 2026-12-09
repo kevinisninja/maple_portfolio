@@ -225,10 +225,11 @@ async function writeReadings(server: Server, rows: ReadingRow[], unanswered: num
   // sweep, so a day ends on its last reading. Equipment has no 7-day median (copies
   // differ); its history comes from clean-copy sales instead (ingestSales).
   await db.execute(sql`
-    INSERT INTO item_price (item_id, server, day, price, source)
-    SELECT x.item_id, ${server}::server, ${today}::date, x.median7d, ${SOURCE_MEDIAN}
+    INSERT INTO item_price (item_id, server, day, price, source, volume)
+    SELECT x.item_id, ${server}::server, ${today}::date, x.median7d, ${SOURCE_MEDIAN}, x.sales7d
     FROM ${x} WHERE x.median7d IS NOT NULL
-    ON CONFLICT (item_id, server, day) DO UPDATE SET price = EXCLUDED.price, source = EXCLUDED.source, updated_at = now()
+    ON CONFLICT (item_id, server, day) DO UPDATE SET price = EXCLUDED.price, source = EXCLUDED.source,
+      volume = EXCLUDED.volume, updated_at = now()
       WHERE item_price.source <> 'manual'
   `);
 }
@@ -345,14 +346,16 @@ async function ingestSales(t: SalesTarget, sales: Sale[], { recent }: { recent: 
     // History from sales, for days the sweep didn't cover (before it started, and
     // equipment): only fills gaps and its own earlier rows.
     await db.execute(sql`
-      INSERT INTO item_price (item_id, server, day, price, source)
-      SELECT item_id, server, day, median, ${SOURCE_SALES} FROM sale_day
+      INSERT INTO item_price (item_id, server, day, price, source, volume)
+      SELECT item_id, server, day, median, ${SOURCE_SALES}, sales FROM sale_day
       WHERE item_id = ${t.item_id} AND server = ${t.server} AND grade = ${primary} AND day < ${today}::date
         AND day = ANY(${sql`ARRAY[${sql.join([...new Set(days.map((d) => d.day))].map((d) => sql`${d}`), sql`, `)}]::date[]`})
-      ON CONFLICT (item_id, server, day) DO UPDATE SET price = EXCLUDED.price, source = EXCLUDED.source, updated_at = now()
+      ON CONFLICT (item_id, server, day) DO UPDATE SET price = EXCLUDED.price, source = EXCLUDED.source,
+        volume = EXCLUDED.volume, updated_at = now()
         WHERE item_price.source = ${SOURCE_SALES}
     `);
   }
+  if (tuc > 0) await ingestRolls(t, sales, tuc);
   if (!recent) return;
 
   const now = Date.now() / 1000;
@@ -377,12 +380,56 @@ async function ingestSales(t: SalesTarget, sales: Sale[], { recent }: { recent: 
   if (main && tuc > 0) {
     // Equipment: today's history point is the recent clean-copy median.
     await db.execute(sql`
-      INSERT INTO item_price (item_id, server, day, price, source)
-      VALUES (${t.item_id}, ${t.server}::server, ${today}::date, ${main.price}, ${SOURCE_SALES})
-      ON CONFLICT (item_id, server, day) DO UPDATE SET price = EXCLUDED.price, source = EXCLUDED.source, updated_at = now()
+      INSERT INTO item_price (item_id, server, day, price, source, volume)
+      VALUES (${t.item_id}, ${t.server}::server, ${today}::date, ${main.price}, ${SOURCE_SALES}, ${main.sales})
+      ON CONFLICT (item_id, server, day) DO UPDATE SET price = EXCLUDED.price, source = EXCLUDED.source,
+        volume = EXCLUDED.volume, updated_at = now()
         WHERE item_price.source = ${SOURCE_SALES}
     `);
   }
+}
+
+/** A copy's stats as stored: zero stats dropped, keys sorted, slots always present. */
+export function canonicalStats(stats: Record<string, number> | null): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(stats ?? {}).sort(([a], [b]) => a.localeCompare(b))) if (v && k !== "slots") out[k] = v;
+  out.slots = stats?.slots ?? 0;
+  return out;
+}
+
+/** Equipment: per-day, per-copy summaries (sale_roll_day), so particular rolls can be priced over time. */
+async function ingestRolls(t: SalesTarget, sales: Sale[], tuc: number) {
+  const groups = new Map<string, { day: string; stats: Record<string, number>; prices: number[]; grade: Grade }>();
+  for (const s of sales) {
+    const stats = canonicalStats(s.stats);
+    const k = `${dayOf(s.sold_at)}|${JSON.stringify(stats)}`;
+    const g = groups.get(k) ?? { day: dayOf(s.sold_at), stats, prices: [], grade: gradeOf(s, tuc) };
+    g.prices.push(s.unit_price);
+    groups.set(k, g);
+  }
+  if (!groups.size) return;
+  const rows = [...groups.values()].map((g) => {
+    const sorted = g.prices.sort((a, b) => a - b);
+    return {
+      day: g.day,
+      roll_key: JSON.stringify(g.stats),
+      stats: g.stats,
+      grade: g.grade,
+      sales: sorted.length,
+      median: median(sorted),
+      low: sorted[0],
+      high: sorted[sorted.length - 1],
+    };
+  });
+  await db.execute(sql`
+    INSERT INTO sale_roll_day (item_id, server, day, roll_key, stats, grade, sales, median, low, high)
+    SELECT ${t.item_id}, ${t.server}::server, x.day, x.roll_key, x.stats, x.grade, x.sales, x.median, x.low, x.high
+    FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+      AS x(day date, roll_key text, stats jsonb, grade text, sales int, median bigint, low bigint, high bigint)
+    ON CONFLICT (item_id, server, day, roll_key) DO UPDATE SET sales = EXCLUDED.sales, median = EXCLUDED.median,
+      low = EXCLUDED.low, high = EXCLUDED.high
+      WHERE EXCLUDED.sales >= sale_roll_day.sales
+  `);
 }
 
 /** Equipment only: the most common copies (identical stats) among these sales, with their median price. */
