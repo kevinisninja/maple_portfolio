@@ -1,5 +1,5 @@
 import { SERVER_LABELS, isServer } from "@/lib/servers";
-import type { HistoryProgress, JobProgress, RunRecord, WorldStatus } from "@/lib/market/status";
+import type { DbSize, HistoryProgress, JobProgress, RunRecord, WorldStatus } from "@/lib/market/status";
 import { Updated } from "./updated";
 
 /** Admin-only: is the market job running, what did its recent runs do, and how far has history got. */
@@ -7,11 +7,13 @@ export function MarketJobCard({
   runs,
   worlds,
   progress,
+  dbSize,
   now,
 }: {
   runs: RunRecord[];
   worlds: WorldStatus[];
   progress: JobProgress;
+  dbSize: DbSize;
   now: number;
 }) {
   const last = runs[0];
@@ -46,6 +48,11 @@ export function MarketJobCard({
       <div className="space-y-3">
         <ProgressBar label="Sales history back to launch · all items" p={progress.all} pagesPerDay={pagesPerDay} />
         <ProgressBar label="Equipment (with upgrade slots)" p={progress.gear} pagesPerDay={pagesPerDay} gear />
+        <p className="text-xs text-[var(--muted)] tabular-nums">
+          Database <span className="font-semibold text-[var(--foreground)]">{mb(dbSize.bytes)}</span>
+          {" · "}
+          {dbSize.tables.map((t) => `${t.name} ${mb(t.bytes)}`).join(" · ")}
+        </p>
       </div>
 
       {last && (
@@ -108,6 +115,10 @@ export function MarketJobCard({
       </p>
     </section>
   );
+}
+
+function mb(bytes: number) {
+  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 
 /** "████░░ 62% · 12,300 pages left · ~1.3 days at the last day's pace" */

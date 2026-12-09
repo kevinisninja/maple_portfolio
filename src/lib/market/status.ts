@@ -77,9 +77,32 @@ async function getHistoryProgress(): Promise<JobProgress> {
   return { all: of(false), gear: of(true) };
 }
 
-/** The market job's recent runs, coverage per world and history progress (admin home-page card). */
-export async function getMarketJobStatus(): Promise<{ runs: RunRecord[]; worlds: WorldStatus[]; progress: JobProgress; now: number }> {
-  const [runs, worlds, progress] = await Promise.all([
+/** Database size and its largest tables (bytes), to watch storage against the Neon plan. */
+export type DbSize = { bytes: number; tables: { name: string; bytes: number; rows: number }[] };
+
+async function getDbSize(): Promise<DbSize> {
+  const [db_, tables] = await Promise.all([
+    db.execute<{ bytes: number }>(sql`SELECT pg_database_size(current_database())::float8 AS bytes`),
+    db.execute<{ name: string; bytes: number; rows: number }>(sql`
+      SELECT relname AS name, pg_total_relation_size(relid)::float8 AS bytes, n_live_tup::float8 AS rows
+      FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 5
+    `),
+  ]);
+  return {
+    bytes: Number(db_.rows[0]?.bytes ?? 0),
+    tables: tables.rows.map((t) => ({ name: String(t.name), bytes: Number(t.bytes), rows: Number(t.rows) })),
+  };
+}
+
+/** The market job's recent runs, coverage per world, history progress and database size (admin home-page card). */
+export async function getMarketJobStatus(): Promise<{
+  runs: RunRecord[];
+  worlds: WorldStatus[];
+  progress: JobProgress;
+  dbSize: DbSize;
+  now: number;
+}> {
+  const [runs, worlds, progress, dbSize] = await Promise.all([
     db.execute<{ value: RunRecord[] | null }>(sql`SELECT value FROM sync_state WHERE key = 'market:runs'`),
     db.execute<Record<string, unknown>>(sql`
       SELECT m.server::text AS server,
@@ -97,10 +120,12 @@ export async function getMarketJobStatus(): Promise<{ runs: RunRecord[]; worlds:
       GROUP BY m.server ORDER BY m.server
     `),
     getHistoryProgress(),
+    getDbSize(),
   ]);
   return {
     now: Date.now(),
     progress,
+    dbSize,
     runs: runs.rows[0]?.value ?? [],
     worlds: worlds.rows.map((r) => ({
       server: String(r.server),

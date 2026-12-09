@@ -47,7 +47,7 @@ export default async function Home(props: PageProps<"/">) {
         </div>
       </section>
 
-      {job && <MarketJobCard runs={job.runs} worlds={job.worlds} progress={job.progress} now={job.now} />}
+      {job && <MarketJobCard runs={job.runs} worlds={job.worlds} progress={job.progress} dbSize={job.dbSize} now={job.now} />}
       <EquipMarketWidget rows={equips} qs={qs} charts={equipCharts} />
       <NxSummary server={server} />
       <ScrollMarketWidget rows={scrolls} qs={qs} />
