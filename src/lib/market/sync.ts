@@ -142,8 +142,8 @@ async function takeLease(): Promise<boolean> {
   return res.rows.length > 0;
 }
 
-/** Recent runs kept in sync_state "market:runs" (newest first), for the admin status card. */
-export const RUNS_KEPT = 24;
+/** Recent runs kept in sync_state "market:runs" (newest first): a day of 15-minute runs, for the admin status card. */
+export const RUNS_KEPT = 96;
 
 async function releaseLease(result: SyncResult) {
   const run = JSON.stringify({ ...result, at: new Date().toISOString() });

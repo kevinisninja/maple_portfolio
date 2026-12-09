@@ -1,18 +1,31 @@
 import { SERVER_LABELS, isServer } from "@/lib/servers";
-import type { RunRecord, WorldStatus } from "@/lib/market/status";
+import type { HistoryProgress, JobProgress, RunRecord, WorldStatus } from "@/lib/market/status";
 import { Updated } from "./updated";
 
 /** Admin-only: is the market job running, what did its recent runs do, and how far has history got. */
-export function MarketJobCard({ runs, worlds, now }: { runs: RunRecord[]; worlds: WorldStatus[]; now: number }) {
+export function MarketJobCard({
+  runs,
+  worlds,
+  progress,
+  now,
+}: {
+  runs: RunRecord[];
+  worlds: WorldStatus[];
+  progress: JobProgress;
+  now: number;
+}) {
   const last = runs[0];
   const lastAt = last ? Date.parse(last.at) : null;
-  // Runs every ~15 minutes (cron-job.org, GitHub as backup): over 40 minutes quiet is worth a look.
+  // Runs every ~15 minutes (cron-job.org): over 40 minutes quiet is worth a look.
   const stale = lastAt == null || now - lastAt > 40 * 60_000;
   const day = runs.filter((r) => now - Date.parse(r.at) < 24 * 3600_000);
   const totals = day.reduce(
     (t, r) => ({ calls: t.calls + r.calls, reads: t.reads + r.salesRead, pages: t.pages + r.backfillPages }),
     { calls: 0, reads: 0, pages: 0 },
   );
+  // Backfill pace: history pages a day over the runs kept (up to the last 24h).
+  const spanMs = day.length ? Math.max(15 * 60_000, now - Date.parse(day[day.length - 1].at) + 15 * 60_000) : 0;
+  const pagesPerDay = spanMs ? (totals.pages * 24 * 3600_000) / spanMs : 0;
   return (
     <section className="card space-y-4 border-dashed">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -30,6 +43,11 @@ export function MarketJobCard({ runs, worlds, now }: { runs: RunRecord[]; worlds
         </span>
       </div>
 
+      <div className="space-y-3">
+        <ProgressBar label="Sales history back to launch · all items" p={progress.all} pagesPerDay={pagesPerDay} />
+        <ProgressBar label="Equipment (with upgrade slots)" p={progress.gear} pagesPerDay={pagesPerDay} gear />
+      </div>
+
       {last && (
         <dl className="grid gap-3 text-sm sm:grid-cols-5">
           <Stat
@@ -38,7 +56,7 @@ export function MarketJobCard({ runs, worlds, now }: { runs: RunRecord[]; worlds
             note={last.dailyLimit ? `of ${last.dailyLimit.toLocaleString()} a day` : undefined}
           />
           <Stat label="Last run" value={`${last.calls} calls`} note={`${last.swept} readings · ${last.salesRead} reads (${last.readPages ?? last.salesRead} pages) · ${last.backfillPages} history pages`} />
-          <Stat label={`Last ${day.length} runs`} value={`${totals.calls} calls`} note={`${totals.reads} reads · ${totals.pages} history pages`} />
+          <Stat label={`Last 24h · ${day.length} runs`} value={`${totals.calls} calls`} note={`${totals.reads} reads · ${totals.pages} history pages`} />
           <Stat
             label="Skipped / rate-limited"
             value={`${day.filter((r) => r.skipped).length} / ${day.filter((r) => r.stopped?.includes("429")).length}`}
@@ -89,6 +107,34 @@ export function MarketJobCard({ runs, worlds, now }: { runs: RunRecord[]; worlds
         sales history has been pulled back to launch (Oct 6) or as far as it goes; &quot;history from&quot; = earliest stored price day.
       </p>
     </section>
+  );
+}
+
+/** "████░░ 62% · 12,300 pages left · ~1.3 days at the last day's pace" */
+function ProgressBar({ label, p, pagesPerDay, gear = false }: { label: string; p: HistoryProgress; pagesPerDay: number; gear?: boolean }) {
+  const pct = Math.floor(p.pct * 1000) / 10;
+  const eta = p.pagesLeft > 0 && pagesPerDay > 0 ? p.pagesLeft / pagesPerDay : null;
+  return (
+    <div>
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+        <span className="font-medium">{label}</span>
+        <span className="tabular-nums">
+          <span className="font-semibold">{pct}%</span>
+          <span className="text-xs text-[var(--muted)]">
+            {p.pagesLeft > 0
+              ? ` · ~${p.pagesLeft.toLocaleString()} pages left${eta != null ? ` · ~${eta < 1 ? `${Math.max(1, Math.round(eta * 24))}h` : `${eta.toFixed(1)} days`} at the current pace` : ""}`
+              : " · done"}
+          </span>
+        </span>
+      </div>
+      <div className="h-2.5 overflow-hidden rounded-full bg-[var(--background)]">
+        <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${Math.min(100, pct)}%` }} />
+      </div>
+      <p className="mt-1 text-xs text-[var(--muted)] tabular-nums">
+        {p.itemsDone.toLocaleString()} / {p.items.toLocaleString()} {gear ? "equips" : "items"} (both worlds) done ·{" "}
+        {p.itemsRead.toLocaleString()} with sales read{gear ? " (prices by roll, clean / scrolled)" : ""}
+      </p>
+    </div>
   );
 }
 

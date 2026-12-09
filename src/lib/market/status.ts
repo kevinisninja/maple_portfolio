@@ -22,9 +22,64 @@ export type WorldStatus = {
   historyFrom: string | null;
 };
 
-/** The market job's recent runs and coverage per world (admin home-page card). */
-export async function getMarketJobStatus(): Promise<{ runs: RunRecord[]; worlds: WorldStatus[]; now: number }> {
-  const [runs, worlds] = await Promise.all([
+/**
+ * History backfill progress, weighted by each item's estimated pages back to launch
+ * (its weekly sales pace over the days since launch, 150 sales a page), so a busy item
+ * counts for what it costs. An item in progress counts the share of the time since
+ * launch its backfill has covered.
+ */
+export type HistoryProgress = {
+  pct: number;
+  pagesLeft: number;
+  items: number;
+  itemsDone: number;
+  /** Traded items whose sales have been read at least once (the read that starts their backfill). */
+  itemsRead: number;
+};
+
+export type JobProgress = { all: HistoryProgress; gear: HistoryProgress };
+
+const LAUNCH = "2026-10-06T00:00:00Z";
+
+async function getHistoryProgress(): Promise<JobProgress> {
+  const res = await db.execute<Record<string, unknown>>(sql`
+    WITH t AS (
+      SELECT (i.tab = 'equip' AND coalesce((i.stats ->> 'tuc')::int, 0) > 0) AS gear, m.backfill_done, m.last_sync_at,
+        greatest(1, ceil(coalesce(m.sales_7d, 0) / 7.0 * extract(epoch FROM now() - ${LAUNCH}::timestamptz) / 86400 / 150)) AS w,
+        CASE WHEN m.backfill_done THEN 1
+          WHEN m.backfill_pages = 0 OR m.backfill_oldest_at IS NULL THEN 0
+          ELSE least(1, greatest(0, extract(epoch FROM now() - m.backfill_oldest_at) / extract(epoch FROM now() - ${LAUNCH}::timestamptz)))
+        END AS p
+      FROM market_state m JOIN item i ON i.id = m.item_id
+      WHERE i.feed_status = 'active' AND NOT i.hidden AND i.game_id IS NOT NULL
+        AND (coalesce(m.sales_7d, 0) > 0 OR m.backfill_pages > 0)
+    )
+    SELECT g.gear,
+      coalesce(sum(t.w * t.p) / nullif(sum(t.w), 0), 1)::float8 AS pct,
+      coalesce(sum(t.w * (1 - t.p)), 0)::float8 AS pages_left,
+      count(t.*)::int AS items,
+      count(t.*) FILTER (WHERE t.backfill_done)::int AS items_done,
+      count(t.*) FILTER (WHERE t.last_sync_at IS NOT NULL)::int AS items_read
+    FROM (VALUES (false), (true)) AS g(gear)
+    LEFT JOIN t ON NOT g.gear OR t.gear
+    GROUP BY g.gear
+  `);
+  const of = (gear: boolean): HistoryProgress => {
+    const r = res.rows.find((x) => Boolean(x.gear) === gear) ?? {};
+    return {
+      pct: Number(r.pct ?? 1),
+      pagesLeft: Math.round(Number(r.pages_left ?? 0)),
+      items: Number(r.items ?? 0),
+      itemsDone: Number(r.items_done ?? 0),
+      itemsRead: Number(r.items_read ?? 0),
+    };
+  };
+  return { all: of(false), gear: of(true) };
+}
+
+/** The market job's recent runs, coverage per world and history progress (admin home-page card). */
+export async function getMarketJobStatus(): Promise<{ runs: RunRecord[]; worlds: WorldStatus[]; progress: JobProgress; now: number }> {
+  const [runs, worlds, progress] = await Promise.all([
     db.execute<{ value: RunRecord[] | null }>(sql`SELECT value FROM sync_state WHERE key = 'market:runs'`),
     db.execute<Record<string, unknown>>(sql`
       SELECT m.server::text AS server,
@@ -41,9 +96,11 @@ export async function getMarketJobStatus(): Promise<{ runs: RunRecord[]; worlds:
       WHERE i.feed_status = 'active' AND NOT i.hidden
       GROUP BY m.server ORDER BY m.server
     `),
+    getHistoryProgress(),
   ]);
   return {
     now: Date.now(),
+    progress,
     runs: runs.rows[0]?.value ?? [],
     worlds: worlds.rows.map((r) => ({
       server: String(r.server),
