@@ -11,7 +11,8 @@ import {
   type IndexRow,
 } from "@/lib/crates";
 import { resolveServer } from "@/lib/viewer";
-import { fullMesos, mesos } from "@/lib/format";
+import { fullMesos, mesos, nxRatio } from "@/lib/format";
+import { getNxMarket, marketPriceOf } from "@/lib/nx-market";
 import { todayUtc } from "@/lib/dates";
 import { SERVER_LABELS } from "@/lib/servers";
 import { ItemIcon } from "@/components/item-icon";
@@ -47,7 +48,16 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
   const { server } = await resolveServer(serverParam);
   const today = todayUtc();
 
-  const [{ rows, now, dayAgo, history, asOf }] = await getCrateIndices(server, [crate]);
+  // Meso price of the crate itself: Aurora crates cost stamps (the cheapest crate rewards);
+  // NX crates on sale trade on the market, so 1 and 11 are worth their market price.
+  const stampCrate = crate.price.currency === "Aurora Stamps";
+  const onSale = isOnSale(crate, today);
+  const [[{ rows, now, dayAgo, history, asOf }], nxMarket, ownPrice] = await Promise.all([
+    getCrateIndices(server, [crate]),
+    stampCrate ? getNxMarket(server) : null,
+    !stampCrate && onSale && crate.gameId != null ? marketPriceOf(server, crate.gameId) : null,
+  ]);
+  const stampCost = nxMarket?.stampCost(crate.price.single) ?? null;
   const sorted = rows
     .map((r, i) => ({ r, i }))
     .sort((a, b) => {
@@ -166,6 +176,55 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
             <Fact label="Sold">{formatSaleWindow(crate)}</Fact>
             <Fact label="Price">{formatCratePrice(crate)}</Fact>
           </dl>
+          {stampCrate && (
+            <div className="space-y-1">
+              <h3 className="text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">In mesos · {SERVER_LABELS[server]}</h3>
+              <dl className="divide-y divide-[var(--border)]">
+                <Fact label={`1 crate (${crate.price.single} stamps)`}>
+                  <span title={stampCost != null ? fullMesos(stampCost) : undefined}>{mesos(stampCost)}</span>
+                </Fact>
+                {crate.price.bundle && (
+                  <Fact label={`${crate.price.bundle.qty} crates (${crate.price.bundle.price} stamps)`}>
+                    {mesos(stampCost != null ? (stampCost * crate.price.bundle.price) / crate.price.single : null)}
+                  </Fact>
+                )}
+              </dl>
+              <p className="text-xs text-[var(--muted)]">
+                Every crate reward exchanges for one stamp, so {crate.price.single} stamps cost the {crate.price.single} cheapest crate
+                rewards on the market.{" "}
+                <Link href={`/nx${serverParam ? `?server=${serverParam}` : ""}`} className="text-[var(--accent)] hover:underline">
+                  Which ones →
+                </Link>
+              </p>
+            </div>
+          )}
+          {ownPrice && (
+            <div className="space-y-1">
+              <h3 className="text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">In mesos · {SERVER_LABELS[server]}</h3>
+              <dl className="divide-y divide-[var(--border)]">
+                <Fact label={`1 crate (${crate.price.single.toLocaleString()} ${crate.price.currency})`}>
+                  <span title={fullMesos(ownPrice.price)}>{mesos(ownPrice.price)}</span>
+                  <span className="block text-xs text-[var(--muted)]">NX:mesos {nxRatio(ownPrice.price / crate.price.single)}</span>
+                </Fact>
+                {crate.price.bundle && (
+                  <Fact label={`${crate.price.bundle.qty} crates (${crate.price.bundle.price.toLocaleString()} ${crate.price.currency})`}>
+                    <span title={fullMesos(ownPrice.price * crate.price.bundle.qty)}>{mesos(ownPrice.price * crate.price.bundle.qty)}</span>
+                    <span className="block text-xs text-[var(--muted)]">
+                      NX:mesos {nxRatio((ownPrice.price * crate.price.bundle.qty) / crate.price.bundle.price)}
+                    </span>
+                  </Fact>
+                )}
+              </dl>
+              <p className="text-xs text-[var(--muted)]">
+                Unopened crates trade on the Free Market: this is the current lowest listing
+                {crate.price.bundle && ` (× ${crate.price.bundle.qty} for the bundle)`}.{" "}
+                <Link href={`/items/${ownPrice.itemId}${serverParam ? `?server=${serverParam}` : ""}`} className="text-[var(--accent)] hover:underline">
+                  Price history →
+                </Link>{" "}
+                <Updated at={ownPrice.updatedAt} />
+              </p>
+            </div>
+          )}
           <p className="text-xs text-[var(--muted)]">
             Index value is the meso sum of every item in the crate. Expected payout is the sum of each item&apos;s
             drop rate × value: what one crate is worth on average. Items without a price count as zero.

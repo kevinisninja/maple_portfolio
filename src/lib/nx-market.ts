@@ -106,3 +106,14 @@ export async function getNxMarket(server: Server): Promise<NxMarket> {
     groups: [...new Set(shop.nx.map((r) => r.group))],
   };
 }
+
+/** One item's current market price by game ID (e.g. a crate itself), or null. */
+export async function marketPriceOf(server: Server, gameId: number) {
+  const [it] = await db
+    .select({ id: schema.item.id, feedStatus: schema.item.feedStatus })
+    .from(schema.item)
+    .where(inArray(schema.item.gameId, [gameId]));
+  if (!it || it.feedStatus === "untradeable") return null;
+  const p = (await latestPrices(server)).get(it.id);
+  return p ? { itemId: it.id, price: p.price, updatedAt: p.updatedAt } : null;
+}
