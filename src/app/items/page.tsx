@@ -21,7 +21,7 @@ export default async function ItemsPage(props: PageProps<"/items">) {
   const { server } = await resolveServer(one(sp.server));
 
   const [{ items, total }, cats, prices] = await Promise.all([
-    searchItems({ q, tab, category, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+    searchItems({ q, tab, category, pricedOn: server, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
     categoriesByTab(),
     latestPrices(server),
   ]);

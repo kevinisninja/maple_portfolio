@@ -1,6 +1,7 @@
 import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import type { Server } from "@/lib/servers";
 
 export const TABS = ["equip", "use", "setup", "etc", "deco", "cash"] as const;
 export type Tab = (typeof TABS)[number];
@@ -32,6 +33,7 @@ export async function searchItems({
   tab,
   category,
   includeUntradeable = false,
+  pricedOn,
   limit = 20,
   offset = 0,
 }: {
@@ -39,6 +41,8 @@ export async function searchItems({
   tab?: string;
   category?: string;
   includeUntradeable?: boolean;
+  /** List items with a price on this server first; unpriced items go to the end. */
+  pricedOn?: Server;
   limit?: number;
   offset?: number;
 }): Promise<{ items: CatalogItem[]; total: number }> {
@@ -54,14 +58,18 @@ export async function searchItems({
   }
   const where = conds.length ? sql`WHERE ${sql.join(conds, sql` AND `)}` : sql``;
   // Searching: best match first, shorter names first. Browsing: alphabetical.
+  // With `pricedOn`, priced items come first within each match tier (browsing: overall).
   // (Never emit a bare literal like `ORDER BY 0` — Postgres reads it as a column position.)
+  const priced = pricedOn
+    ? sql`NOT EXISTS (SELECT 1 FROM item_price p WHERE p.item_id = item.id AND p.server = ${pricedOn}), `
+    : sql``;
   const order = term
     ? sql`CASE
         WHEN lower(name) = ${term} OR game_id::text = ${term} THEN 0
         WHEN lower(name) LIKE ${`${esc}%`} THEN 1
         WHEN lower(name) LIKE ${`% ${esc}%`} THEN 2
-        ELSE 3 END, length(name), name, id`
-    : sql`name, id`;
+        ELSE 3 END, ${priced}length(name), name, id`
+    : sql`${priced}name, id`;
 
   const [rows, count] = await Promise.all([
     db.execute<CatalogItem>(sql`
