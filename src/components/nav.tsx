@@ -16,6 +16,9 @@ export async function Nav() {
         <Link href="/indices" className="text-sm hover:underline">
           Indices
         </Link>
+        <Link href="/nx" className="text-sm hover:underline">
+          NX market
+        </Link>
         {user ? (
           <>
             <Link href="/dashboard" className="text-sm hover:underline">

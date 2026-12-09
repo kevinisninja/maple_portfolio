@@ -5,7 +5,6 @@ import { db, schema } from "@/db";
 import type { Server } from "@/lib/servers";
 import { todayUtc } from "@/lib/dates";
 import { latestPrices } from "@/lib/portfolio";
-import { ensureFreshPrices } from "@/lib/prices/cache";
 import crateData from "../../data/crates.json";
 
 /**
@@ -155,7 +154,7 @@ function recordPoints(server: Server, points: { key: string; value: number; expe
 
 /* ───────────── Loading ───────────── */
 
-/** Catalog rows and fresh current prices for a set of game IDs. */
+/** Catalog rows and current prices (kept fresh by the market job) for a set of game IDs. */
 async function loadMarket(server: Server, gameIds: number[]) {
   const catalog = gameIds.length
     ? await db
@@ -163,7 +162,6 @@ async function loadMarket(server: Server, gameIds: number[]) {
         .from(schema.item)
         .where(inArray(schema.item.gameId, gameIds))
     : [];
-  await ensureFreshPrices(server, catalog.map((c) => c.id));
   const current = await latestPrices(server, todayUtc());
   const byGameId = new Map(catalog.map((c) => [c.gameId!, { ...c, price: current.get(c.id)?.price }]));
   return { byGameId, priceOf: ((gameId) => byGameId.get(gameId)?.price) as PriceOf, asOf: Date.now() };

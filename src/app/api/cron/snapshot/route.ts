@@ -21,10 +21,14 @@ export async function GET(request: Request) {
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
     return new Response("Unauthorized", { status: 401 });
   }
-  // Only items someone holds: that's what snapshots need, and it keeps API usage down.
-  const held = (await db.selectDistinct({ id: schema.holding.itemId }).from(schema.holding)).map((h) => h.id);
-  const prices = await Promise.all(SERVERS.map((s) => ensureFreshPrices(s, held, { force: true, timeoutMs: 45_000 })));
+  // Prices come from the market job (api/cron/market); with another provider, refresh held items first.
+  let prices: Record<string, unknown> = {};
+  if (process.env.PRICE_PROVIDER !== "mesos.watch") {
+    const held = (await db.selectDistinct({ id: schema.holding.itemId }).from(schema.holding)).map((h) => h.id);
+    const r = await Promise.all(SERVERS.map((s) => ensureFreshPrices(s, held, { force: true, timeoutMs: 45_000 })));
+    prices = Object.fromEntries(SERVERS.map((s, i) => [s, r[i]]));
+  }
   await refreshSnapshots();
   await Promise.all(SERVERS.map((s) => Promise.all([getCrateIndices(s), getTopIndex(s)])));
-  return Response.json({ ok: true, day: todayUtc(), prices: Object.fromEntries(SERVERS.map((s, i) => [s, prices[i]])) });
+  return Response.json({ ok: true, day: todayUtc(), prices });
 }

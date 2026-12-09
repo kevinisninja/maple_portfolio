@@ -3,7 +3,6 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Server } from "@/lib/servers";
 import { todayUtc, shiftDay } from "./dates";
-import { ensureFreshPrices } from "./prices/cache";
 
 const { profile, item, holding, portfolioSnapshot } = schema;
 
@@ -84,9 +83,6 @@ export async function getHoldings(userId: string, server: Server): Promise<Holdi
     .from(holding)
     .innerJoin(item, eq(holding.itemId, item.id))
     .where(eq(holding.userId, userId));
-
-  // Refetch any of these items whose cached price is older than the TTL.
-  await ensureFreshPrices(server, rows.map((r) => r.itemId));
 
   const [current, previous] = await Promise.all([
     latestPrices(server, today),

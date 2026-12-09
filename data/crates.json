@@ -518,7 +518,7 @@
       { "name": "Butterfly Skirt", "rate": 2.5, "gameId": 1067076 },
       { "name": "Beetle Long Sleeve", "rate": 2.5, "gameId": 1047027 },
       { "name": "Lined Hip-Hop Pants", "rate": 2.5, "gameId": 1067001 },
-      { "name": "White Label Ring", "rate": 1, "gameId": 1112100, "altGameIds": [1112222] }
+      { "name": "White Label Ring", "rate": 1, "gameId": 1112222, "altGameIds": [1112100] }
     ]
   }
 ]

@@ -72,6 +72,9 @@ export const verification = pgTable("verification", {
 
 export { SERVERS, type Server };
 export const serverEnum = pgEnum("server", SERVERS);
+export const FEED_STATUSES = ["active", "paused", "untradeable"] as const;
+export type FeedStatus = (typeof FEED_STATUSES)[number];
+export const feedStatusEnum = pgEnum("feed_status", FEED_STATUSES);
 
 /** One per user; created lazily the first time they open the dashboard. */
 export const profile = pgTable("profile", {
@@ -111,6 +114,12 @@ export const item = pgTable(
     stats: jsonb("stats").$type<Record<string, number>>(),
     /** The price provider's identifier for this item; null = not mapped (manual prices only). */
     externalId: text("external_id").unique(),
+    /**
+     * Market feed: active = priced hourly; paused = no trades yet (e.g. not released),
+     * rechecked daily and re-activated automatically once it trades; untradeable =
+     * never fetched. Set by admins / migrations; the catalog seed never touches it.
+     */
+    feedStatus: feedStatusEnum("feed_status").notNull().default("active"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (t) => [index("item_name_lower_idx").on(sql`lower(${t.name})`), index("item_tab_category_idx").on(t.tab, t.category)],
@@ -210,3 +219,100 @@ export const indexPoint = pgTable(
   },
   (t) => [primaryKey({ columns: [t.key, t.server, t.at] })],
 );
+
+/* ───────────── Market data (mesos.watch) ───────────── */
+
+/**
+ * Hourly market reading per item: the current lowest listing and the 7-day sales
+ * median, from the bulk prices call. Kept for READING_RETENTION_DAYS (it's
+ * ~120K rows a day); daily history lives in sale_day / item_price.
+ */
+export const marketReading = pgTable(
+  "market_reading",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => item.id, { onDelete: "cascade" }),
+    server: serverEnum("server").notNull(),
+    /** Start of the hour. */
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    lowest: bigint("lowest", { mode: "number" }),
+    median7d: bigint("median_7d", { mode: "number" }),
+    sales7d: integer("sales_7d").notNull(),
+    listings: integer("listings").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.server, t.at] })],
+);
+
+/**
+ * Daily sales summary per item, from the sales feed. `grade` splits equipment:
+ * "clean" = no upgrade slots used, "scrolled" = at least one used; everything
+ * else is "all". Rebuilt from whichever page saw the most sales of that day.
+ */
+export const saleDay = pgTable(
+  "sale_day",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => item.id, { onDelete: "cascade" }),
+    server: serverEnum("server").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    grade: text("grade").notNull(),
+    sales: integer("sales").notNull(),
+    median: bigint("median", { mode: "number" }).notNull(),
+    low: bigint("low", { mode: "number" }).notNull(),
+    high: bigint("high", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.server, t.day, t.grade] })],
+);
+
+export type RollSummary = { stats: Record<string, number> | null; grade: string; sales: number; median: number; lastAt: number };
+
+/**
+ * Per item and world: the latest hourly reading, the latest read of its sales
+ * (the price of record), and how far back its history backfill has got.
+ */
+export const marketState = pgTable(
+  "market_state",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => item.id, { onDelete: "cascade" }),
+    server: serverEnum("server").notNull(),
+    /** Latest hourly reading (also appended to market_reading). */
+    readingAt: timestamp("reading_at", { withTimezone: true }),
+    lowest: bigint("lowest", { mode: "number" }),
+    median7d: bigint("median_7d", { mode: "number" }),
+    sales7d: integer("sales_7d"),
+    listings: integer("listings"),
+    /** Sales read: last time, and when it's due again (sooner for busier items). */
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    nextDueAt: timestamp("next_due_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Median of the most recent sales (clean copies for equipment). */
+    recentPrice: bigint("recent_price", { mode: "number" }),
+    recentScrolled: bigint("recent_scrolled", { mode: "number" }),
+    /** Sales the recent price is based on, and the time span they cover (seconds). */
+    recentSales: integer("recent_sales"),
+    recentSpanS: integer("recent_span_s"),
+    /** The most common copies in the latest page of sales, by stats. */
+    rolls: jsonb("rolls").$type<RollSummary[]>(),
+    /** History backfill: cursor for the next older page; null + backfillDone = finished. */
+    backfillBefore: text("backfill_before"),
+    backfillPages: integer("backfill_pages").notNull().default(0),
+    backfillOldestAt: timestamp("backfill_oldest_at", { withTimezone: true }),
+    backfillDone: boolean("backfill_done").notNull().default(false),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.itemId, t.server] }),
+    index("market_state_due_idx").on(t.nextDueAt),
+    index("market_state_reading_idx").on(t.readingAt),
+  ],
+);
+
+/** Small key/value store for the market job: lease, last sweep times, last-seen API budget. */
+export const syncState = pgTable("sync_state", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<unknown>(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

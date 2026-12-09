@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getItemHistories, latestPrices } from "@/lib/portfolio";
-import { ensureFreshPrices } from "@/lib/prices/cache";
 import { resolveServer } from "@/lib/viewer";
 import { formatStat, STAT_LABELS, TAB_LABELS } from "@/lib/catalog";
 import { fullMesos, mesos } from "@/lib/format";
@@ -16,6 +15,7 @@ import { AddHoldingForm } from "@/components/holding-forms";
 import { RemoveItemButton } from "@/components/remove-item-button";
 import { isAdmin } from "@/lib/auth";
 import { restoreItem } from "@/app/actions";
+import { describeRoll, getMarketState, type MarketView } from "@/lib/market/queries";
 
 async function loadItem(idParam: string) {
   const id = Number(idParam);
@@ -37,16 +37,17 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
   const admin = isAdmin(user);
   if (it.hidden && !admin) notFound();
 
-  await ensureFreshPrices(server, [it.id]);
   const today = todayUtc();
-  const [prices, histories, held, holderCount] = await Promise.all([
+  const [prices, histories, held, holderCount, market] = await Promise.all([
     latestPrices(server, today),
     getItemHistories(server, [it.id], 3650),
     user
       ? db.query.holding.findFirst({ where: and(eq(schema.holding.userId, user.id), eq(schema.holding.itemId, it.id)) })
       : null,
     admin ? db.$count(schema.holding, eq(schema.holding.itemId, it.id)) : 0,
+    getMarketState(it.id, server),
   ]);
+  const isGearWithSlots = (it.stats?.tuc ?? 0) > 0;
   const current = prices.get(it.id);
   const history = (histories.get(it.id) ?? []).map((p) => ({ day: p.day, value: p.price }));
   // jsonb doesn't preserve key order, so present stats in STAT_LABELS order (requirements first).
@@ -70,6 +71,11 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+              {it.feedStatus !== "active" && (
+                <span className="mt-1 mr-1 inline-block rounded-full border border-[var(--border)] px-2 py-0.5 text-xs text-[var(--muted)]">
+                  {it.feedStatus === "untradeable" ? "Not traded" : "No trades yet"}
+                </span>
+              )}
               {!it.tradeable && (
                 <span className="mt-1 inline-block rounded-full border border-[var(--border)] px-2 py-0.5 text-xs text-[var(--muted)]">
                   Untradeable
@@ -92,7 +98,9 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
           <div className="card text-sm text-[var(--muted)]">No price on {SERVER_LABELS[server]} yet.</div>
         )}
 
-        {(stats.length > 0 || it.description || it.npcPrice) && (
+        {market && <MarketSection market={market} gear={isGearWithSlots} />}
+
+        {(stats.length > 0 || it.description || !!it.npcPrice) && (
           <section className="grid gap-8 sm:grid-cols-2">
             {stats.length > 0 && (
               <div>
@@ -173,5 +181,82 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
         </Link>
       </aside>
     </div>
+  );
+}
+
+function ago(d: Date | null): string {
+  if (!d) return "never";
+  const m = Math.round((Date.now() - d.getTime()) / 60000);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h ago` : `${Math.round(h / 24)} days ago`;
+}
+
+function span(seconds: number | null): string {
+  if (seconds == null) return "";
+  const h = seconds / 3600;
+  return h < 1 ? "the last hour" : h < 48 ? `${Math.round(h)}h` : `${Math.round(h / 24)} days`;
+}
+
+/** How the price was found, plus the live listing view and (equipment) prices by roll. */
+function MarketSection({ market, gear }: { market: MarketView; gear: boolean }) {
+  const cells: { label: string; value: number | null; note?: string }[] = [
+    {
+      label: gear ? "Recent sales · clean" : "Recent sales",
+      value: market.recentPrice,
+      note: market.recentSales ? `median of ${market.recentSales} sale${market.recentSales === 1 ? "" : "s"} over ${span(market.recentSpanS)}` : undefined,
+    },
+    ...(gear ? [{ label: "Recent sales · scrolled", value: market.recentScrolled, note: "slots used" }] : []),
+    { label: "Lowest listing", value: market.lowest, note: market.listings != null ? `${market.listings} listed now` : undefined },
+    ...(!gear ? [{ label: "7-day median", value: market.median7d, note: market.sales7d != null ? `${market.sales7d.toLocaleString()} sales` : undefined }] : []),
+  ];
+  const rolls = market.rolls ?? [];
+  return (
+    <section className="space-y-4">
+      <div className="flex items-baseline justify-between">
+        <h2 className="font-semibold">Market</h2>
+        <span className="text-xs text-[var(--muted)]">
+          listings {ago(market.readingAt)} · sales {ago(market.lastSyncAt)} · mesos.watch
+        </span>
+      </div>
+      <dl className="grid gap-3 sm:grid-cols-3">
+        {cells.map((c) => (
+          <div key={c.label} className="card p-3">
+            <dt className="text-xs text-[var(--muted)]">{c.label}</dt>
+            <dd className="text-lg font-semibold tabular-nums" title={c.value != null ? fullMesos(c.value) : undefined}>
+              {c.value != null ? mesos(c.value) : <span className="text-[var(--muted)]">—</span>}
+            </dd>
+            {c.note && <dd className="text-xs text-[var(--muted)]">{c.note}</dd>}
+          </div>
+        ))}
+      </dl>
+      {gear && rolls.length > 0 && (
+        <div>
+          <h3 className="mb-2 text-sm font-semibold">Recent sales by roll</h3>
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-[var(--muted)]">
+              <tr>
+                <th className="py-1 font-normal">Copy</th>
+                <th className="py-1 text-right font-normal">Sales</th>
+                <th className="py-1 text-right font-normal">Median</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {rolls.map((r, i) => (
+                <tr key={i}>
+                  <td className="py-1.5">
+                    <span className={r.grade === "clean" ? "" : "text-[var(--accent)]"}>{describeRoll(r.stats)}</span>
+                    {r.grade === "clean" && <span className="ml-2 text-xs text-[var(--muted)]">clean</span>}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums">{r.sales}</td>
+                  <td className="py-1.5 text-right tabular-nums" title={fullMesos(r.median)}>{mesos(r.median)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-1 text-xs text-[var(--muted)]">From the latest {rolls.reduce((s, r) => s + r.sales, 0)} sales read. Clean = no upgrade slots used.</p>
+        </div>
+      )}
+    </section>
   );
 }

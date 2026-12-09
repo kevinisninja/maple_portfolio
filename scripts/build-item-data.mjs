@@ -4,8 +4,9 @@
  * app's bundled catalog:
  *   data/items.json        compact records for every named, tradeable item
  *                          (untradeable / quest / Cash Shop items are skipped,
- *                          except Mystery Fashion Crates and their rewards,
- *                          which players trade)
+ *                          except Mystery Fashion Crates and their rewards and
+ *                          the Cash items in data/market-items.json, which
+ *                          players trade)
  *   public/items/<id>.png  inventory icons (served from the CDN)
  *
  * Folders under data/item-supplements/ (same layout: <tab>.json plus
@@ -32,6 +33,8 @@ const outJson = path.join(root, "data", "items.json");
 const outIcons = path.join(root, "public", "items");
 const cratesPath = path.join(root, "data", "crates.json");
 const supplementsDir = path.join(root, "data", "item-supplements");
+/** Cash items seen trading on mesos.watch (from a catalog sweep); kept like crate items. */
+const marketItemsPath = path.join(root, "data", "market-items.json");
 
 const TABS = ["equip", "use", "setup", "etc", "cash", "deco"];
 
@@ -140,6 +143,9 @@ for (const crate of crates) {
 if (resolved) fs.writeFileSync(cratesPath, formatCrates(crates));
 // Cash items normally have no player market, but crates and crate rewards are traded.
 const crateIds = new Set(crates.flatMap((c) => [c.gameId, ...c.items.map((i) => i.gameId)]).filter((id) => id != null));
+const marketIds = new Set(
+  fs.existsSync(marketItemsPath) ? JSON.parse(fs.readFileSync(marketItemsPath, "utf8")).map((m) => m.id) : [],
+);
 
 const items = [];
 const counts = {};
@@ -150,7 +156,7 @@ for (const tab of TABS) {
     if (!name) continue; // unused client leftovers
     const info = r.data?.info ?? {};
     const tradeable =
-      crateIds.has(r.id) || (!info.tradeBlock && !info.quest && !info.pquest && !info.cash && tab !== "cash");
+      crateIds.has(r.id) || marketIds.has(r.id) || (!info.tradeBlock && !info.quest && !info.pquest && !info.cash && tab !== "cash");
     if (!tradeable) continue; // can't be traded between players, so it has no market price
 
     let stats;
@@ -189,6 +195,8 @@ const tradeable = items.filter((i) => i.tradeable).length;
 console.log(`Wrote ${items.length} items (${tradeable} tradeable) and ${icons} icons`, counts);
 const missingCrateItems = [...crateIds].filter((id) => !items.some((i) => i.id === id));
 if (missingCrateItems.length) console.warn(`Crate item IDs not in the dump: ${missingCrateItems.join(", ")}`);
+const missingMarketItems = [...marketIds].filter((id) => !items.some((i) => i.id === id));
+if (missingMarketItems.length) console.warn(`data/market-items.json IDs not in the dump: ${missingMarketItems.join(", ")}`);
 if (resolved) console.log(`Filled in ${resolved} crate / crate reward game ID(s) in data/crates.json`);
 if (unresolved.length) console.warn(`${unresolved.length} crate reward(s) still have no game ID:\n  ${unresolved.join("\n  ")}`);
 

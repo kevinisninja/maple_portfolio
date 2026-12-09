@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { getHistory, getHoldings, getItemHistories, getOrCreateProfile } from "@/lib/portfolio";
 import { PortfolioView } from "@/components/portfolio-view";
 import { AddHoldingForm, ImportForm, ProfileForm } from "@/components/holding-forms";
+import { NxSummary } from "@/components/nx-summary";
 
 export const metadata = { title: "My portfolio · Maple Portfolio" };
 
@@ -23,6 +24,7 @@ export default async function DashboardPage() {
           </div>
         )}
         <PortfolioView holdings={holdings} history={history} sparks={sparks} server={profile.server} editable />
+        <NxSummary server={profile.server} />
       </div>
 
       <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">

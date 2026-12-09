@@ -9,6 +9,7 @@ import { requireAdmin, requireUser } from "@/lib/auth";
 import { getOrCreateProfile, parseAmount, parseItemLines, refreshSnapshots } from "@/lib/portfolio";
 import { todayUtc } from "@/lib/dates";
 import { ensureFreshPrices, syncCatalogFromProvider } from "@/lib/prices/cache";
+import { runMarketSync } from "@/lib/market/sync";
 import { getProvider } from "@/lib/prices";
 import { MOCK_PROVIDER_ID } from "@/lib/prices/mock";
 import { backfillMockHistory, clearMockData } from "@/lib/prices/mock-tools";
@@ -333,11 +334,22 @@ export async function refreshFeedNow(_prev: FormState, formData: FormData): Prom
   await requireAdmin();
   const server = z.enum(SERVERS).safeParse(formData.get("server"));
   if (!server.success) return { error: "Unknown server" };
-  const r = await ensureFreshPrices(server.data, undefined, { force: true, timeoutMs: 20_000 });
-  if (!r.provider) return { error: "No price provider is configured" };
+  if (process.env.PRICE_PROVIDER !== "mesos.watch") {
+    const r = await ensureFreshPrices(server.data, undefined, { force: true, timeoutMs: 20_000 });
+    if (!r.provider) return { error: "No price provider is configured" };
+    revalidatePath("/admin/prices");
+    revalidateAll();
+    return { ok: `Fetched ${r.claimed} item(s): ${r.updated} updated, ${r.failed} failed` };
+  }
+  // mesos.watch: run one market job now (both worlds; it's budgeted like the scheduled runs).
+  const r = await runMarketSync();
   revalidatePath("/admin/prices");
   revalidateAll();
-  return { ok: `Fetched ${r.claimed} item(s): ${r.updated} updated, ${r.failed} failed` };
+  if (r.skipped) return { error: r.skipped };
+  return {
+    ok: `${r.calls} call(s): ${r.swept} item reading(s), ${r.salesRead} sales read(s), ${r.backfillPages} history page(s)`,
+    details: [...(r.dailyRemaining != null ? [`${r.dailyRemaining} calls left today`] : []), ...r.errors.slice(0, 5)],
+  };
 }
 
 /* ───────────── Admin: mock feed tools (testing) ───────────── */

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { SignInButton } from "@/components/sign-in-button";
+import { NxSummary } from "@/components/nx-summary";
+import { DEFAULT_SERVER } from "@/lib/servers";
 
 export default async function Home() {
   const user = await getSessionUser();
@@ -20,6 +22,7 @@ export default async function Home() {
           <Link href="/indices" className="btn-ghost px-4 py-2">View crate indices</Link>
         </div>
       </section>
+      <NxSummary server={DEFAULT_SERVER} />
     </div>
   );
 }
