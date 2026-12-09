@@ -1,28 +1,50 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getSessionUser } from "@/lib/auth";
 import { SignInButton } from "@/components/sign-in-button";
 import { NxSummary } from "@/components/nx-summary";
-import { DEFAULT_SERVER } from "@/lib/servers";
+import { MoversWidget, ScrollMarketWidget } from "@/components/market-widgets";
+import { ServerTabs } from "@/components/server-tabs";
+import { getMovers, getScrollMarket } from "@/lib/market/movers";
+import { resolveServer } from "@/lib/viewer";
+import { SERVER_LABELS } from "@/lib/servers";
 
-export default async function Home() {
-  const user = await getSessionUser();
-  if (user) redirect("/dashboard");
+/** Market overview: NX market, top movers and the scroll market, plus a way into your portfolio. */
+export default async function Home(props: PageProps<"/">) {
+  const sp = await props.searchParams;
+  const serverParam = Array.isArray(sp.server) ? sp.server[0] : sp.server;
+  const { server, user } = await resolveServer(serverParam);
+  const qs = serverParam ? `?server=${serverParam}` : "";
+  const [movers, scrolls] = await Promise.all([getMovers(server), getScrollMarket(server)]);
 
   return (
-    <div className="space-y-12">
-      <section className="mx-auto max-w-2xl py-10 text-center">
-        <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">Your MapleStory Classic net worth, tracked daily.</h1>
-        <p className="mt-4 text-lg text-[var(--muted)]">
-          List what you own, see what it&apos;s worth in mesos, and watch your portfolio move like a stock chart.
-          Share your profile, and follow Mystery Fashion Crate prices with crate indices.
-        </p>
-        <div className="mt-8 flex justify-center gap-3">
-          <SignInButton />
-          <Link href="/indices" className="btn-ghost px-4 py-2">View crate indices</Link>
+    <div className="space-y-6">
+      <section className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">MapleStory Classic market · {SERVER_LABELS[server]}</h1>
+          <p className="text-sm text-[var(--muted)]">
+            Live Free Market prices from mesos.watch. Track what you own and watch it move like a stock chart.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <ServerTabs server={server} base="/" />
+          {user ? (
+            <Link href="/dashboard" className="btn-primary px-4 py-2">
+              My portfolio
+            </Link>
+          ) : (
+            <SignInButton />
+          )}
         </div>
       </section>
-      <NxSummary server={DEFAULT_SERVER} />
+
+      <NxSummary server={server} />
+      <MoversWidget gainers={movers.gainers} losers={movers.losers} ready={movers.ready} qs={qs} />
+      <ScrollMarketWidget rows={scrolls} qs={qs} />
+
+      <p className="text-center text-sm">
+        <Link href={`/indices${qs}`} className="text-[var(--accent)] hover:underline">
+          Mystery Fashion Crate indices →
+        </Link>
+      </p>
     </div>
   );
 }

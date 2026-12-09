@@ -19,7 +19,7 @@ export async function NxSummary({ server }: { server: Server }) {
     <section className="card space-y-3">
       <div className="flex items-baseline justify-between">
         <h2 className="font-semibold">NX market · {SERVER_LABELS[server]}</h2>
-        <Link href="/nx" className="text-sm text-[var(--accent)] hover:underline">
+        <Link href={`/nx?server=${server}`} className="text-sm text-[var(--accent)] hover:underline">
           All NX prices →
         </Link>
       </div>
