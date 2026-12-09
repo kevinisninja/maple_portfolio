@@ -48,6 +48,10 @@ const OUTLIER_FACTOR = 3;
 /** item_price.source values the job writes. */
 const SOURCE_MEDIAN = "mesos.watch";
 const SOURCE_SALES = "mesos.watch:sales";
+/** Sales at or above this (per piece) are kept individually in big_sale. */
+export const BIG_SALE_MIN = 1_000_000;
+/** Items with a big sale this week are read at least this often, so big sales surface within a day. */
+const BIG_TICKET_INTERVAL_H = 24;
 /** Calls per run kept for history backfill while it has work (see runMarketSync). */
 const BACKFILL_SHARE = 15;
 
@@ -199,6 +203,7 @@ async function sweep(mw: MesosWatch, server: Server, result: SyncResult, priced:
   }
   if (swept) {
     await db.execute(sql`DELETE FROM market_reading WHERE at < now() - ${`${READING_RETENTION_DAYS} days`}::interval`);
+    await db.execute(sql`DELETE FROM big_sale WHERE sold_at < now() - interval '30 days'`);
   }
 }
 
@@ -298,7 +303,11 @@ async function readDueSales(mw: MesosWatch, affordable: () => boolean, keep: num
       // Sales per hour, from the span this page covers (or the whole window when it isn't full).
       const spanH = page.next_before && n > 1 ? Math.max(1, (page.sales[0].sold_at - page.sales[n - 1].sold_at) / 3600) : SALES_DAYS * 24;
       const perHour = n / spanH;
-      const intervalH = perHour > 0 ? clamp((0.8 * 150) / perHour, MIN_INTERVAL_H, MAX_INTERVAL_H) : MAX_INTERVAL_H;
+      const bigTicket = page.sales.some((x) => x.unit_price >= BIG_SALE_MIN && x.sold_at >= Date.now() / 1000 - 7 * 86400);
+      const intervalH = Math.min(
+        perHour > 0 ? clamp((0.8 * 150) / perHour, MIN_INTERVAL_H, MAX_INTERVAL_H) : MAX_INTERVAL_H,
+        bigTicket ? BIG_TICKET_INTERVAL_H : MAX_INTERVAL_H,
+      );
       const oldest = n ? page.sales[n - 1].sold_at : null;
       // The first read also starts the history backfill from where this page ends.
       const startBackfill = Number(t.backfill_pages) === 0;
@@ -387,6 +396,23 @@ async function ingestSales(t: SalesTarget, sales: Sale[], { recent }: { recent: 
     `);
   }
   if (tuc > 0) await ingestRolls(t, sales, tuc);
+  const big = sales.filter((x) => x.unit_price >= BIG_SALE_MIN);
+  if (big.length) {
+    const rows = big.map((x) => ({
+      sold_at: new Date(x.sold_at * 1000).toISOString(),
+      unit_price: x.unit_price,
+      quantity: x.quantity,
+      stats: tuc > 0 ? canonicalStats(x.stats) : null,
+      grade: gradeOf(x, tuc),
+    }));
+    await db.execute(sql`
+      INSERT INTO big_sale (item_id, server, sold_at, unit_price, quantity, stats, grade)
+      SELECT ${t.item_id}, ${t.server}::server, x.sold_at, x.unit_price, x.quantity, x.stats, x.grade
+      FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+        AS x(sold_at timestamptz, unit_price bigint, quantity int, stats jsonb, grade text)
+      ON CONFLICT DO NOTHING
+    `);
+  }
   if (!recent) return;
 
   const now = Date.now() / 1000;

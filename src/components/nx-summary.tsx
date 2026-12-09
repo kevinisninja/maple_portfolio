@@ -10,8 +10,8 @@ export async function NxSummary({ server }: { server: Server }) {
   const palette = m.stampCost(5);
   const crate = m.rows.find((r) => r.gameId === 5222000);
   const tiles = [
-    { label: "Aurora crate (20 stamps)", value: aurora, note: "20 cheapest crate rewards", href: "/indices/aurora" },
-    { label: "Palette (5 stamps)", value: palette, note: "5 cheapest crate rewards" },
+    { label: "Aurora crate (20 stamps)", value: aurora, note: "20 cheapest trash NX", href: "/indices/aurora" },
+    { label: "Palette (5 stamps)", value: palette, note: "5 cheapest trash NX" },
     { label: "Mystery Fashion Crate", value: crate?.price ?? null, note: crate?.perNx ? `NX:mesos ${nxRatio(crate.perNx)}` : undefined },
     { label: "NX : mesos", value: m.medianPerNx, note: "median over Cash Shop items", ratio: true },
   ];

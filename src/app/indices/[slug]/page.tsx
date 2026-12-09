@@ -120,7 +120,13 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
               title={`Index value · ${SERVER_LABELS[server]}`}
             />
             {costs.length ? (
-              <PayoutVsCost expected={now.expected} dayAgo={dayAgo?.expected ?? null} costs={costs} />
+              <PayoutVsCost
+                expected={now.expected}
+                dayAgo={dayAgo?.expected ?? null}
+                costs={costs}
+                // A crate on sale has a market price; an Aurora crate's is an estimate from its stamps.
+                costLabel={stampCrate ? "Expected cost" : "Cost"}
+              />
             ) : (
               <Stat label="Expected payout per crate" hint="Σ drop rate × value · change over 24h">
                 <span title={fullMesos(now.expected)}>{mesos(now.expected)}</span>
@@ -288,11 +294,21 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 type CostRow = { qty: number; cost: number; note: string };
 
 /** Expected payout next to what opening costs in mesos, per crate and per bundle. */
-function PayoutVsCost({ expected, dayAgo, costs }: { expected: number; dayAgo: number | null; costs: CostRow[] }) {
+function PayoutVsCost({
+  expected,
+  dayAgo,
+  costs,
+  costLabel,
+}: {
+  expected: number;
+  dayAgo: number | null;
+  costs: CostRow[];
+  costLabel: string;
+}) {
   return (
     <div className="card p-4">
       <div className="mb-2 flex items-baseline justify-between">
-        <div className="label">Expected payout vs. cost</div>
+        <div className="label">Expected payout vs. {costLabel.toLowerCase()}</div>
         {dayAgo != null && (
           <span className="text-xs">
             payout <Change cur={expected} prev={dayAgo} showAbs={false} /> 24h
@@ -304,7 +320,7 @@ function PayoutVsCost({ expected, dayAgo, costs }: { expected: number; dayAgo: n
           <tr>
             <th className="py-1 font-normal">Crates</th>
             <th className="py-1 text-right font-normal">Expected payout</th>
-            <th className="py-1 text-right font-normal">Expected cost</th>
+            <th className="py-1 text-right font-normal">{costLabel}</th>
             <th className="py-1 text-right font-normal">Payout − cost</th>
           </tr>
         </thead>
@@ -332,7 +348,7 @@ function PayoutVsCost({ expected, dayAgo, costs }: { expected: number; dayAgo: n
         </tbody>
       </table>
       <p className="mt-1 text-xs text-[var(--muted)]">
-        Payout = Σ drop rate × value per crate. Cost = {costs[0].note}
+        Payout = Σ drop rate × value per crate. {costLabel} = {costs[0].note}
         {costs[1] && `; bundle = ${costs[1].note}`}. Items without a price count as zero in the payout.
       </p>
     </div>

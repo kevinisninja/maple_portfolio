@@ -88,3 +88,74 @@ export async function getScrollMarket(server: Server, limit = 10): Promise<Mover
   `);
   return rows(res.rows);
 }
+
+export type BigSaleRow = {
+  itemId: number;
+  name: string;
+  iconUrl: string | null;
+  price: number;
+  quantity: number;
+  stats: Record<string, number> | null;
+  grade: string;
+  soldAt: number;
+};
+
+/**
+ * The most expensive single sales seen in the last 24 hours (per piece). Only sales
+ * the job has read: items with a big sale this week are read at least daily.
+ */
+export async function getBigSales(server: Server, limit = 10): Promise<BigSaleRow[]> {
+  const res = await db.execute<Record<string, unknown>>(sql`
+    SELECT b.item_id, i.name, i.icon_url, b.unit_price::float8 AS price, b.quantity, b.stats, b.grade,
+      (extract(epoch FROM b.sold_at) * 1000)::float8 AS sold_at
+    FROM big_sale b JOIN item i ON i.id = b.item_id
+    WHERE b.server = ${server} AND b.sold_at > now() - interval '24 hours' AND NOT i.hidden
+    ORDER BY b.unit_price DESC, b.sold_at DESC
+    LIMIT ${limit}
+  `);
+  return res.rows.map((r) => ({
+    itemId: Number(r.item_id),
+    name: String(r.name),
+    iconUrl: (r.icon_url as string | null) ?? null,
+    price: Number(r.price),
+    quantity: Number(r.quantity),
+    stats: (r.stats as Record<string, number> | null) ?? null,
+    grade: String(r.grade),
+    soldAt: Number(r.sold_at),
+  }));
+}
+
+export type EquipRow = {
+  itemId: number;
+  name: string;
+  iconUrl: string | null;
+  category: string | null;
+  sales7d: number;
+  clean: number | null;
+  scrolled: number | null;
+  /** When the sales behind clean/scrolled were last read (ms). */
+  readAt: number | null;
+};
+
+/** The most traded equipment (with upgrade slots) this week, with recent clean and scrolled sale medians. */
+export async function getEquipMarket(server: Server, limit = 10): Promise<EquipRow[]> {
+  const res = await db.execute<Record<string, unknown>>(sql`
+    SELECT i.id AS item_id, i.name, i.icon_url, i.category, m.sales_7d, m.recent_price::float8 AS clean,
+      m.recent_scrolled::float8 AS scrolled, (extract(epoch FROM m.last_sync_at) * 1000)::float8 AS read_at
+    FROM market_state m JOIN item i ON i.id = m.item_id
+    WHERE m.server = ${server} AND i.feed_status = 'active' AND NOT i.hidden AND i.tab = 'equip'
+      AND coalesce((i.stats ->> 'tuc')::int, 0) > 0 AND (m.recent_price IS NOT NULL OR m.recent_scrolled IS NOT NULL)
+    ORDER BY m.sales_7d DESC NULLS LAST, i.name
+    LIMIT ${limit}
+  `);
+  return res.rows.map((r) => ({
+    itemId: Number(r.item_id),
+    name: String(r.name),
+    iconUrl: (r.icon_url as string | null) ?? null,
+    category: (r.category as string | null) ?? null,
+    sales7d: Number(r.sales_7d ?? 0),
+    clean: r.clean == null ? null : Number(r.clean),
+    scrolled: r.scrolled == null ? null : Number(r.scrolled),
+    readAt: r.read_at == null ? null : Number(r.read_at),
+  }));
+}

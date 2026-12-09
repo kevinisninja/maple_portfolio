@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { SignInButton } from "@/components/sign-in-button";
 import { NxSummary } from "@/components/nx-summary";
-import { MoversWidget, ScrollMarketWidget } from "@/components/market-widgets";
+import { BigSalesWidget, EquipMarketWidget, MoversWidget, ScrollMarketWidget } from "@/components/market-widgets";
 import { ServerTabs } from "@/components/server-tabs";
-import { getMovers, getScrollMarket } from "@/lib/market/movers";
+import { getBigSales, getEquipMarket, getMovers, getScrollMarket } from "@/lib/market/movers";
 import { resolveServer } from "@/lib/viewer";
 import { SERVER_LABELS } from "@/lib/servers";
 import { isAdmin } from "@/lib/auth";
@@ -16,9 +16,11 @@ export default async function Home(props: PageProps<"/">) {
   const serverParam = Array.isArray(sp.server) ? sp.server[0] : sp.server;
   const { server, user } = await resolveServer(serverParam);
   const qs = serverParam ? `?server=${serverParam}` : "";
-  const [movers, scrolls, job] = await Promise.all([
+  const [movers, scrolls, equips, bigSales, job] = await Promise.all([
     getMovers(server),
     getScrollMarket(server),
+    getEquipMarket(server),
+    getBigSales(server),
     isAdmin(user) ? getMarketJobStatus() : null,
   ]);
 
@@ -46,7 +48,11 @@ export default async function Home(props: PageProps<"/">) {
       {job && <MarketJobCard runs={job.runs} worlds={job.worlds} now={job.now} />}
       <NxSummary server={server} />
       <MoversWidget gainers={movers.gainers} losers={movers.losers} ready={movers.ready} qs={qs} />
-      <ScrollMarketWidget rows={scrolls} qs={qs} />
+      <BigSalesWidget rows={bigSales} qs={qs} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ScrollMarketWidget rows={scrolls} qs={qs} />
+        <EquipMarketWidget rows={equips} qs={qs} />
+      </div>
 
       <p className="text-center text-sm">
         <Link href={`/indices${qs}`} className="text-[var(--accent)] hover:underline">

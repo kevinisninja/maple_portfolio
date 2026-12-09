@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { fullMesos, mesos } from "@/lib/format";
-import type { MoverRow } from "@/lib/market/movers";
+import type { BigSaleRow, EquipRow, MoverRow } from "@/lib/market/movers";
+import { describeRoll } from "@/lib/market/queries";
 import { Change } from "./change";
 import { ItemIcon } from "./item-icon";
 import { Updated } from "./updated";
@@ -88,6 +89,99 @@ export function ScrollMarketWidget({ rows, qs }: { rows: MoverRow[]; qs: string 
         <p className="py-4 text-sm text-[var(--muted)]">No scroll prices yet.</p>
       )}
       <p className="mt-1 text-xs text-[var(--muted)]">Most traded scrolls this week.</p>
+    </section>
+  );
+}
+
+export function BigSalesWidget({ rows, qs }: { rows: BigSaleRow[]; qs: string }) {
+  return (
+    <section className="card">
+      <h2 className="mb-1 font-semibold">Most expensive sales · 24h</h2>
+      {rows.length ? (
+        <ul className="divide-y divide-[var(--border)]">
+          {rows.map((r) => (
+            <li key={`${r.itemId}-${r.soldAt}-${r.price}`}>
+              <Link href={`/items/${r.itemId}${qs}`} className="flex items-center gap-3 py-2 hover:bg-[var(--background)]">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--background)]">
+                  <ItemIcon src={r.iconUrl} size={28} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">
+                    {r.name}
+                    {r.quantity > 1 && <span className="text-[var(--muted)]"> × {r.quantity}</span>}
+                  </span>
+                  <span className={`block truncate text-xs ${r.grade === "scrolled" ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}>
+                    {r.stats ? `${r.grade} · ${describeRoll(r.stats)}` : r.grade === "all" ? "" : r.grade}
+                  </span>
+                </span>
+                <span className="shrink-0 text-right text-sm tabular-nums">
+                  <span className="block font-medium" title={fullMesos(r.price)}>
+                    {mesos(r.price)}
+                  </span>
+                  <Updated at={r.soldAt} className="block" />
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-4 text-sm text-[var(--muted)]">No sales of 1M+ mesos seen in the last 24 hours yet.</p>
+      )}
+      <p className="mt-1 text-xs text-[var(--muted)]">
+        Single sales of 1M+ mesos per piece that the price feed has read; the time is when it sold.
+      </p>
+    </section>
+  );
+}
+
+export function EquipMarketWidget({ rows, qs }: { rows: EquipRow[]; qs: string }) {
+  return (
+    <section className="card">
+      <div className="mb-1 flex items-baseline justify-between">
+        <h2 className="font-semibold">Equipment market</h2>
+        <Link href={`/items?tab=equip${qs ? `&${qs.slice(1)}` : ""}`} className="text-sm text-[var(--accent)] hover:underline">
+          All equipment →
+        </Link>
+      </div>
+      {rows.length ? (
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs text-[var(--muted)]">
+            <tr>
+              <th className="py-1 font-normal">Item</th>
+              <th className="py-1 text-right font-normal">Clean</th>
+              <th className="py-1 text-right font-normal">Scrolled</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border)]">
+            {rows.map((r) => (
+              <tr key={r.itemId}>
+                <td className="py-2">
+                  <Link href={`/items/${r.itemId}${qs}`} className="flex items-center gap-3 hover:underline">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--background)]">
+                      <ItemIcon src={r.iconUrl} size={28} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{r.name}</span>
+                      <span className="block truncate text-xs text-[var(--muted)]">{r.sales7d.toLocaleString()} sold this week</span>
+                    </span>
+                  </Link>
+                </td>
+                <td className="py-2 text-right tabular-nums" title={r.clean != null ? fullMesos(r.clean) : undefined}>
+                  {mesos(r.clean)}
+                </td>
+                <td className="py-2 text-right tabular-nums" title={r.scrolled != null ? fullMesos(r.scrolled) : undefined}>
+                  {mesos(r.scrolled)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="py-4 text-sm text-[var(--muted)]">No equipment sales read yet.</p>
+      )}
+      <p className="mt-1 text-xs text-[var(--muted)]">
+        Most traded equipment this week. Clean = no upgrade slots used; both are medians of recent sales.
+      </p>
     </section>
   );
 }

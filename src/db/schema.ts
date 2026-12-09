@@ -350,3 +350,23 @@ export const saleRollDay = pgTable(
   },
   (t) => [primaryKey({ columns: [t.itemId, t.server, t.day, t.rollKey] })],
 );
+
+/**
+ * Individual sales at or above BIG_SALE_MIN mesos (see market/sync.ts), with the
+ * copy's stats: the "most expensive sales" feed. Kept for 30 days.
+ */
+export const bigSale = pgTable(
+  "big_sale",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => item.id, { onDelete: "cascade" }),
+    server: serverEnum("server").notNull(),
+    soldAt: timestamp("sold_at", { withTimezone: true }).notNull(),
+    unitPrice: bigint("unit_price", { mode: "number" }).notNull(),
+    quantity: integer("quantity").notNull(),
+    stats: jsonb("stats").$type<Record<string, number>>(),
+    grade: text("grade").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.server, t.soldAt, t.unitPrice] }), index("big_sale_recent_idx").on(t.server, t.soldAt)],
+);
