@@ -49,13 +49,11 @@ export default async function Home(props: PageProps<"/">) {
       </section>
 
       {job && <MarketJobCard runs={job.runs} worlds={job.worlds} now={job.now} />}
+      <EquipMarketWidget rows={equips} qs={qs} charts={equipCharts} />
       <NxSummary server={server} />
+      <ScrollMarketWidget rows={scrolls} qs={qs} />
       <MoversWidget gainers={movers.gainers} losers={movers.losers} ready={movers.ready} qs={qs} />
       <BigSalesWidget rows={bigSales} qs={qs} />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ScrollMarketWidget rows={scrolls} qs={qs} />
-        <EquipMarketWidget rows={equips} qs={qs} charts={equipCharts} />
-      </div>
 
       <p className="text-center text-sm">
         <Link href={`/indices${qs}`} className="text-[var(--accent)] hover:underline">

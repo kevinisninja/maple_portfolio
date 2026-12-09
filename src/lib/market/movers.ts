@@ -93,36 +93,44 @@ export type BigSaleRow = {
   itemId: number;
   name: string;
   iconUrl: string | null;
+  /** Highest price this copy sold for in the window. */
   price: number;
-  quantity: number;
+  /** Sales of this exact copy (same item, same stats) in the window. */
+  sales: number;
   stats: Record<string, number> | null;
   grade: string;
+  /** When the top sale happened (ms). */
   soldAt: number;
 };
 
 /**
- * The most expensive single sales seen in the last 24 hours (per piece). Only sales
+ * The most expensive sales seen in the last 24 hours (per piece), one row per
+ * distinct copy: identical copies (same item, same stats) are folded together, so a
+ * run of the same sword shows once, while different rolls stay separate. Only sales
  * the job has read: items with a big sale this week are read at least daily.
  */
 export async function getBigSales(server: Server, limit = 10): Promise<BigSaleRow[]> {
   const res = await db.execute<Record<string, unknown>>(sql`
-    SELECT b.item_id, i.name, i.icon_url, b.unit_price::float8 AS price, b.quantity, b.stats, b.grade,
-      (extract(epoch FROM b.sold_at) * 1000)::float8 AS sold_at
+    SELECT DISTINCT ON (b.item_id, b.stats) b.item_id, i.name, i.icon_url, b.unit_price::float8 AS price, b.stats, b.grade,
+      (extract(epoch FROM b.sold_at) * 1000)::float8 AS sold_at,
+      count(*) OVER (PARTITION BY b.item_id, b.stats)::int AS sales
     FROM big_sale b JOIN item i ON i.id = b.item_id
     WHERE b.server = ${server} AND b.sold_at > now() - interval '24 hours' AND NOT i.hidden
-    ORDER BY b.unit_price DESC, b.sold_at DESC
-    LIMIT ${limit}
+    ORDER BY b.item_id, b.stats, b.unit_price DESC, b.sold_at DESC
   `);
-  return res.rows.map((r) => ({
-    itemId: Number(r.item_id),
-    name: String(r.name),
-    iconUrl: (r.icon_url as string | null) ?? null,
-    price: Number(r.price),
-    quantity: Number(r.quantity),
-    stats: (r.stats as Record<string, number> | null) ?? null,
-    grade: String(r.grade),
-    soldAt: Number(r.sold_at),
-  }));
+  return res.rows
+    .map((r) => ({
+      itemId: Number(r.item_id),
+      name: String(r.name),
+      iconUrl: (r.icon_url as string | null) ?? null,
+      price: Number(r.price),
+      sales: Number(r.sales),
+      stats: (r.stats as Record<string, number> | null) ?? null,
+      grade: String(r.grade),
+      soldAt: Number(r.sold_at),
+    }))
+    .sort((a, b) => b.price - a.price || b.soldAt - a.soldAt)
+    .slice(0, limit);
 }
 
 export type EquipRow = {
