@@ -1,14 +1,11 @@
-# Backup trigger for the market job (src/lib/market/sync.ts); cron-job.org is the main
-# one (see src/app/api/cron/market/route.ts). Vercel Hobby cron
-# jobs only run daily, so GitHub's scheduler calls the protected route instead.
-# Needs repository secrets SITE_URL (e.g. https://your-site.vercel.app) and
-# CRON_SECRET (same value as in Vercel). GitHub may start runs a few minutes late.
+# Manual trigger for one market job run (src/lib/market/sync.ts): Actions → market-sync
+# → Run workflow. cron-job.org runs the job every 15 minutes (see
+# src/app/api/cron/market/route.ts); the GitHub schedule is off. Needs repository
+# secrets SITE_URL (e.g. https://your-site.vercel.app) and CRON_SECRET (same value as
+# in Vercel).
 name: market-sync
 
 on:
-  schedule:
-    # Off the round minutes: GitHub delays or drops runs scheduled at :00/:15/:30/:45 under load.
-    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 concurrency:

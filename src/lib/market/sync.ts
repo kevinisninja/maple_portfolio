@@ -9,8 +9,8 @@ import { refreshSnapshots } from "@/lib/portfolio";
 import { BudgetExhausted, MesosWatch, type PricesItem, type Sale } from "./client";
 
 /**
- * The market job (every 15 minutes: cron-job.org, with .github/workflows/market-sync.yml
- * as backup). Each run spends at most RUN_MAX_CALLS mesos.watch calls over up to
+ * The market job (every 15 minutes from cron-job.org; .github/workflows/market-sync.yml
+ * runs it by hand). Each run spends at most RUN_MAX_CALLS mesos.watch calls over up to
  * RUN_DEADLINE_MS, paced under the API's 60-a-minute limit, in this order:
  *
  * 1. Sweep: every active item's lowest listing, listing count and 7-day median, 60

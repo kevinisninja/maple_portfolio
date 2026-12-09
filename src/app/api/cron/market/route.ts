@@ -4,10 +4,10 @@ import { runMarketSync } from "@/lib/market/sync";
 export const maxDuration = 300;
 
 /**
- * The market job: hourly price sweep, sales reads and history backfill from
+ * The market job: price sweep, sales reads and history backfill from
  * mesos.watch (see src/lib/market/sync.ts). Called every 15 minutes by
- * cron-job.org and, as a backup, a GitHub Actions schedule
- * (.github/workflows/market-sync.yml). Each run is capped, and a run that starts
+ * cron-job.org (or by hand from the GitHub Actions workflow
+ * .github/workflows/market-sync.yml). Each run is capped, and a run that starts
  * while another is in progress is skipped, so both callers are safe together.
  *
  * ?background=1 answers at once and runs the job after the response, for callers
