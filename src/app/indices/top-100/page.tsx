@@ -4,6 +4,7 @@ import { resolveServer } from "@/lib/viewer";
 import { fullMesos, mesos } from "@/lib/format";
 import { SERVER_LABELS } from "@/lib/servers";
 import { ItemIcon } from "@/components/item-icon";
+import { Updated } from "@/components/updated";
 import { ServerTabs } from "@/components/server-tabs";
 import { IndexChart } from "@/components/index-chart";
 import { PriceDistribution } from "@/components/price-distribution";
@@ -97,6 +98,7 @@ export default async function TopIndexPage(props: PageProps<"/indices/top-100">)
                     </td>
                     <td className="num" title={fullMesos(r.price)}>
                       {mesos(r.price)}
+                      <Updated at={r.updatedAt} className="block" />
                     </td>
                     <td className="num text-[var(--muted)]">{value ? `${((r.price / value) * 100).toFixed(1)}%` : "—"}</td>
                   </tr>

@@ -10,6 +10,7 @@ import { todayUtc } from "@/lib/dates";
 import { SERVER_LABELS } from "@/lib/servers";
 import { ItemIcon } from "@/components/item-icon";
 import { ServerTabs } from "@/components/server-tabs";
+import { Updated } from "@/components/updated";
 import { PortfolioHero } from "@/components/portfolio-hero";
 import { AddHoldingForm } from "@/components/holding-forms";
 import { RemoveItemButton } from "@/components/remove-item-button";
@@ -87,13 +88,16 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
         </div>
 
         {current ? (
-          <PortfolioHero
-            history={history}
-            liveTotal={current.price}
-            today={today}
-            title={`Price · ${SERVER_LABELS[server]}`}
-            emptyText="Price history appears here after a second day of prices."
-          />
+          <div className="space-y-1">
+            <PortfolioHero
+              history={history}
+              liveTotal={current.price}
+              today={today}
+              title={`Price · ${SERVER_LABELS[server]}`}
+              emptyText="Price history appears here after a second day of prices."
+            />
+            <Updated at={current.updatedAt} prefix="Price updated " className="block" />
+          </div>
         ) : (
           <div className="card text-sm text-[var(--muted)]">No price on {SERVER_LABELS[server]} yet.</div>
         )}

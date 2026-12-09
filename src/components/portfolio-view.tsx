@@ -38,6 +38,7 @@ export function PortfolioView({
       quantity: h.quantity,
       price: h.price,
       priceDay: h.priceDay,
+      priceUpdatedAt: h.priceUpdatedAt,
       value: h.value,
       prevValue: h.prevValue,
       spark: series,

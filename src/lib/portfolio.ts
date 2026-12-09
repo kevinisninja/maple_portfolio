@@ -40,17 +40,55 @@ export async function getProfileByUsername(username: string) {
 
 /* ───────────── Prices ───────────── */
 
-type PriceRow = { item_id: number; price: number; day: string; source: string };
+/** `updatedAt`: when this price was last written (ms). */
+type PriceRow = { item_id: number; price: number; day: string; source: string; updatedAt: number };
 
-/** Latest known price per item on or before `day` for a server. */
+/**
+ * Price per item for a server as of `day`. For today that's the live price (the
+ * market job's current price: the lowest listing) where there is one; otherwise,
+ * and for past days, the latest price-history row on or before `day`.
+ */
 export async function latestPrices(server: Server, day = todayUtc()): Promise<Map<number, PriceRow>> {
-  const res = await db.execute<PriceRow>(sql`
-    SELECT DISTINCT ON (item_id) item_id, price::float8 AS price, day::text AS day, source
-    FROM item_price
-    WHERE server = ${server} AND day <= ${day}
-    ORDER BY item_id, day DESC
-  `);
-  return new Map(res.rows.map((r) => [Number(r.item_id), { ...r, price: Number(r.price) }]));
+  const live = day >= todayUtc();
+  const [res, current] = await Promise.all([
+    db.execute<PriceRow>(sql`
+      SELECT DISTINCT ON (item_id) item_id, price::float8 AS price, day::text AS day, source,
+        (extract(epoch FROM updated_at) * 1000)::float8 AS "updatedAt"
+      FROM item_price
+      WHERE server = ${server} AND day <= ${day}
+      ORDER BY item_id, day DESC
+    `),
+    live
+      ? db.execute<{ item_id: number; price: number; updatedAt: number }>(sql`
+          SELECT item_id, current_price::float8 AS price, (extract(epoch FROM reading_at) * 1000)::float8 AS "updatedAt"
+          FROM market_state WHERE server = ${server} AND current_price IS NOT NULL
+        `)
+      : null,
+  ]);
+  const out = new Map(res.rows.map((r) => [Number(r.item_id), { ...r, price: Number(r.price), updatedAt: Number(r.updatedAt) }]));
+  for (const c of current?.rows ?? []) {
+    out.set(Number(c.item_id), { item_id: Number(c.item_id), price: Number(c.price), day, source: "mesos.watch:live", updatedAt: Number(c.updatedAt) });
+  }
+  return out;
+}
+
+/**
+ * Live prices from about 24 hours ago (the hourly readings), for day changes that
+ * compare like with like; items without a reading that old fall back to
+ * yesterday's price-history row.
+ */
+export async function pricesDayAgo(server: Server): Promise<Map<number, { price: number }>> {
+  const [readings, yesterday] = await Promise.all([
+    db.execute<{ item_id: number; price: number }>(sql`
+      SELECT DISTINCT ON (item_id) item_id, price::float8 AS price FROM market_reading
+      WHERE server = ${server} AND price IS NOT NULL AND at <= now() - interval '24 hours'
+      ORDER BY item_id, at DESC
+    `),
+    latestPrices(server, shiftDay(todayUtc(), -1)),
+  ]);
+  const out = new Map<number, { price: number }>([...yesterday].map(([id, r]) => [id, { price: r.price }]));
+  for (const r of readings.rows) out.set(Number(r.item_id), { price: Number(r.price) });
+  return out;
 }
 
 /* ───────────── Holdings ───────────── */
@@ -64,6 +102,7 @@ export type HoldingRow = {
   quantity: number;
   price: number | null;
   priceDay: string | null;
+  priceUpdatedAt: number | null;
   prevPrice: number | null;
   value: number;
   prevValue: number;
@@ -86,7 +125,7 @@ export async function getHoldings(userId: string, server: Server): Promise<Holdi
 
   const [current, previous] = await Promise.all([
     latestPrices(server, today),
-    latestPrices(server, shiftDay(today, -1)),
+    pricesDayAgo(server),
   ]);
 
   return rows
@@ -99,6 +138,7 @@ export async function getHoldings(userId: string, server: Server): Promise<Holdi
         ...r,
         price,
         priceDay: cur?.day ?? null,
+        priceUpdatedAt: cur?.updatedAt ?? null,
         prevPrice,
         value: (price ?? 0) * r.quantity,
         prevValue: (prevPrice ?? price ?? 0) * r.quantity,

@@ -6,6 +6,7 @@ import { mesos } from "@/lib/format";
 import { SERVER_LABELS } from "@/lib/servers";
 import { ItemIcon } from "@/components/item-icon";
 import { ServerTabs } from "@/components/server-tabs";
+import { Updated } from "@/components/updated";
 
 export const metadata = { title: "Items · Maple Portfolio" };
 
@@ -100,6 +101,7 @@ export default async function ItemsPage(props: PageProps<"/items">) {
                   </span>
                   <span className="shrink-0 text-right text-sm font-medium tabular-nums">
                     {p ? mesos(p.price) : <span className="text-[var(--muted)]">—</span>}
+                    {p && <Updated at={p.updatedAt} className="block font-normal" />}
                   </span>
                 </Link>
               </li>

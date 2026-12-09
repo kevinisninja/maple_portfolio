@@ -163,7 +163,9 @@ async function loadMarket(server: Server, gameIds: number[]) {
         .where(inArray(schema.item.gameId, gameIds))
     : [];
   const current = await latestPrices(server, todayUtc());
-  const byGameId = new Map(catalog.map((c) => [c.gameId!, { ...c, price: current.get(c.id)?.price }]));
+  const byGameId = new Map(
+    catalog.map((c) => [c.gameId!, { ...c, price: current.get(c.id)?.price, updatedAt: current.get(c.id)?.updatedAt ?? null }]),
+  );
   return { byGameId, priceOf: ((gameId) => byGameId.get(gameId)?.price) as PriceOf, asOf: Date.now() };
 }
 
@@ -171,6 +173,8 @@ export type IndexRow = CrateReward & {
   itemId: number | null;
   iconUrl: string | null;
   price: number | null;
+  /** When the price was last written (ms). */
+  updatedAt: number | null;
 };
 
 export type CrateIndex = {
@@ -208,6 +212,7 @@ export async function getCrateIndices(
         itemId: it?.id ?? null,
         iconUrl: it?.iconUrl ?? null,
         price,
+        updatedAt: it?.updatedAt ?? null,
       };
     });
     return {
@@ -232,6 +237,7 @@ export type TopRow = {
   name: string;
   iconUrl: string | null;
   price: number;
+  updatedAt: number | null;
   /** Crates this item drops from. */
   crates: { slug: string; name: string; rate: number }[];
 };
@@ -261,7 +267,7 @@ export async function getTopIndex(server: Server, { coarse = false }: { coarse?:
     .filter((c): c is typeof c & { price: number } => c.price != null)
     .sort((a, b) => b.price - a.price)
     .slice(0, TOP_N)
-    .map((c) => ({ gameId: c.gameId!, itemId: c.id, name: c.name, iconUrl: c.iconUrl, price: c.price, crates: dropsFrom.get(c.gameId!) ?? [] }));
+    .map((c) => ({ gameId: c.gameId!, itemId: c.id, name: c.name, iconUrl: c.iconUrl, price: c.price, updatedAt: c.updatedAt, crates: dropsFrom.get(c.gameId!) ?? [] }));
   const value = measureTop(market.priceOf, gameIds);
   if (value != null) recordPoints(server, [{ key: TOP_KEY, value }]);
   return {

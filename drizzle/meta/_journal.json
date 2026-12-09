@@ -64,6 +64,13 @@
       "when": 1796825389394,
       "tag": "0008_feed_marks",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796827592742,
+      "tag": "0009_current_price",
+      "breakpoints": true
     }
   ]
 }

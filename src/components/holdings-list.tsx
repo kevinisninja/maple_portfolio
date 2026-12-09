@@ -6,6 +6,7 @@ import { ItemIcon } from "./item-icon";
 import { mesos, fullMesos, pct } from "@/lib/format";
 import { Sparkline } from "./sparkline";
 import { QuantityCell } from "./holding-forms";
+import { Updated } from "./updated";
 
 export type HoldingListRow = {
   itemId: number;
@@ -15,6 +16,7 @@ export type HoldingListRow = {
   quantity: number;
   price: number | null;
   priceDay: string | null;
+  priceUpdatedAt: number | null;
   value: number;
   prevValue: number;
   spark: number[];
@@ -89,6 +91,7 @@ export function HoldingsList({ rows, editable = false }: { rows: HoldingListRow[
                     <div className="truncate text-xs text-[var(--muted)]">
                       {r.quantity.toLocaleString()} × {mesos(r.price)}
                       <span className="hidden sm:inline"> · {share.toFixed(1)}% of portfolio</span>
+                      {r.priceUpdatedAt != null && <Updated at={r.priceUpdatedAt} prefix=" · " />}
                     </div>
                   </div>
 

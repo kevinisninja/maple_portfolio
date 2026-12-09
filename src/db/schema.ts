@@ -240,6 +240,8 @@ export const marketReading = pgTable(
     median7d: bigint("median_7d", { mode: "number" }),
     sales7d: integer("sales_7d").notNull(),
     listings: integer("listings").notNull(),
+    /** The site's current price at this reading (see marketState.currentPrice). */
+    price: bigint("price", { mode: "number" }),
   },
   (t) => [primaryKey({ columns: [t.itemId, t.server, t.at] })],
 );
@@ -285,6 +287,11 @@ export const marketState = pgTable(
     median7d: bigint("median_7d", { mode: "number" }),
     sales7d: integer("sales_7d"),
     listings: integer("listings"),
+    /**
+     * The price the site shows: the lowest listing, unless it's more than 3x off the
+     * recent sales median (a joke or mistaken listing), then that median.
+     */
+    currentPrice: bigint("current_price", { mode: "number" }),
     /** Sales read: last time, and when it's due again (sooner for busier items). */
     lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
     nextDueAt: timestamp("next_due_at", { withTimezone: true }).notNull().defaultNow(),

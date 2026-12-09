@@ -15,6 +15,7 @@ import { fullMesos, mesos } from "@/lib/format";
 import { todayUtc } from "@/lib/dates";
 import { SERVER_LABELS } from "@/lib/servers";
 import { ItemIcon } from "@/components/item-icon";
+import { Updated } from "@/components/updated";
 import { ServerTabs } from "@/components/server-tabs";
 import { IndexChart } from "@/components/index-chart";
 import { PriceDistribution } from "@/components/price-distribution";
@@ -147,6 +148,7 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
                     </td>
                     <td className="num" title={r.price != null ? fullMesos(r.price) : undefined}>
                       {r.price != null ? mesos(r.price) : <span className="text-[var(--muted)]">—</span>}
+                      <Updated at={r.updatedAt} className="block" />
                     </td>
                     <td className="num">{formatRate(r.rate)}</td>
                   </tr>

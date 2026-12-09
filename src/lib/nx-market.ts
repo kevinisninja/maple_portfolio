@@ -20,12 +20,21 @@ export type NxRow = {
   itemId: number | null;
   iconUrl: string | null;
   price: number | null;
+  updatedAt: number | null;
   /** Mesos per NX: what 1 NX is worth when spent on this item and sold. */
   perNx: number | null;
 };
 
-export type StampItem = { name: string; gameId: number; stamps: number; itemId: number | null; iconUrl: string | null; price: number | null };
-export type StampReward = { gameId: number; itemId: number; name: string; iconUrl: string | null; price: number };
+export type StampItem = {
+  name: string;
+  gameId: number;
+  stamps: number;
+  itemId: number | null;
+  iconUrl: string | null;
+  price: number | null;
+  updatedAt: number | null;
+};
+export type StampReward = { gameId: number; itemId: number; name: string; iconUrl: string | null; price: number; updatedAt: number | null };
 
 export type NxMarket = {
   rows: NxRow[];
@@ -37,6 +46,7 @@ export type NxMarket = {
   /** Sum of the n cheapest crate rewards, or null when fewer than n are priced. */
   stampCost: (n: number) => number | null;
   source: string;
+  groups: string[];
 };
 
 export async function getNxMarket(server: Server): Promise<NxMarket> {
@@ -49,12 +59,21 @@ export async function getNxMarket(server: Server): Promise<NxMarket> {
       .where(inArray(schema.item.gameId, gameIds)),
     latestPrices(server),
   ]);
-  const byGameId = new Map(catalog.map((c) => [c.gameId!, { ...c, price: prices.get(c.id)?.price ?? null }]));
+  const byGameId = new Map(
+    catalog.map((c) => [c.gameId!, { ...c, price: prices.get(c.id)?.price ?? null, updatedAt: prices.get(c.id)?.updatedAt ?? null }]),
+  );
 
   const rows: NxRow[] = shop.nx.map((r) => {
     const it = byGameId.get(r.gameId);
     const price = it?.price ?? null;
-    return { ...r, itemId: it?.id ?? null, iconUrl: it?.iconUrl ?? null, price, perNx: price != null ? price / r.nx : null };
+    return {
+      ...r,
+      itemId: it?.id ?? null,
+      iconUrl: it?.iconUrl ?? null,
+      price,
+      updatedAt: it?.updatedAt ?? null,
+      perNx: price != null ? price / r.nx : null,
+    };
   });
   const ratios = rows.map((r) => r.perNx).filter((v): v is number => v != null).sort((a, b) => a - b);
   const medianPerNx = ratios.length
@@ -66,13 +85,15 @@ export async function getNxMarket(server: Server): Promise<NxMarket> {
   const cheapestRewards = rewardIds
     .flatMap((gameId) => {
       const it = byGameId.get(gameId);
-      return it && it.price != null ? [{ gameId, itemId: it.id, name: it.name, iconUrl: it.iconUrl, price: it.price }] : [];
+      return it && it.price != null
+        ? [{ gameId, itemId: it.id, name: it.name, iconUrl: it.iconUrl, price: it.price, updatedAt: it.updatedAt }]
+        : [];
     })
     .sort((a, b) => a.price - b.price);
 
   const stampItems: StampItem[] = shop.stamps.map((s) => {
     const it = byGameId.get(s.gameId);
-    return { ...s, itemId: it?.id ?? null, iconUrl: it?.iconUrl ?? null, price: it?.price ?? null };
+    return { ...s, itemId: it?.id ?? null, iconUrl: it?.iconUrl ?? null, price: it?.price ?? null, updatedAt: it?.updatedAt ?? null };
   });
 
   return {
@@ -82,5 +103,6 @@ export async function getNxMarket(server: Server): Promise<NxMarket> {
     cheapestRewards,
     stampCost: (n) => (cheapestRewards.length >= n ? cheapestRewards.slice(0, n).reduce((s, r) => s + r.price, 0) : null),
     source: shop.source,
+    groups: [...new Set(shop.nx.map((r) => r.group))],
   };
 }

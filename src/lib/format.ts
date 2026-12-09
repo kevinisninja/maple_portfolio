@@ -20,3 +20,8 @@ export function pct(cur: number, prev: number): number | null {
   if (!prev) return null;
   return ((cur - prev) / prev) * 100;
 }
+
+/** Mesos per NX as a ratio: "1:46" (1 NX to 46 mesos). */
+export function nxRatio(mesosPerNx: number | null | undefined): string {
+  return mesosPerNx == null ? "—" : `1:${Math.round(mesosPerNx).toLocaleString("en-US")}`;
+}
