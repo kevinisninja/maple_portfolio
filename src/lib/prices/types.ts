@@ -20,8 +20,12 @@ export interface PriceProvider {
   /** Max external IDs per fetchPrices call. */
   readonly maxBatchSize: number;
 
-  /** Current price in mesos per external ID. IDs missing from the result count as failures. */
-  fetchPrices(server: Server, externalIds: string[], signal: AbortSignal): Promise<Map<string, number>>;
+  /**
+   * Current price in mesos per external ID. `null` means the provider answered
+   * but has no price (e.g. no sales): the item stays unpriced until its next
+   * regular refresh. IDs missing from the result count as failures and are retried soon.
+   */
+  fetchPrices(server: Server, externalIds: string[], signal: AbortSignal): Promise<Map<string, number | null>>;
 
   /**
    * Optional: derive the provider's ID from a game item ID. When present, any

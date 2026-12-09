@@ -98,7 +98,7 @@ async function fetchBatch(
   batch: { id: number; externalId: string }[],
   signal: AbortSignal,
 ): Promise<{ updated: number; failed: number }> {
-  let prices: Map<string, number>;
+  let prices: Map<string, number | null>;
   try {
     prices = await provider.fetchPrices(server, batch.map((b) => b.externalId), signal);
   } catch (err) {
@@ -110,10 +110,20 @@ async function fetchBatch(
 
   const ok: { itemId: number; price: number }[] = [];
   const missing: number[] = [];
+  const noPrice: number[] = [];
   for (const b of batch) {
     const p = prices.get(b.externalId);
     if (p != null && Number.isFinite(p) && p >= 0) ok.push({ itemId: b.id, price: Math.round(p) });
+    else if (p === null) noPrice.push(b.id);
     else missing.push(b.id);
+  }
+  // Answered without a price: not an error worth retrying every minute, so keep the
+  // attempt time (normal TTL) and just note why.
+  if (noPrice.length) {
+    await db
+      .update(priceRefresh)
+      .set({ lastError: `No price on ${provider.id}` })
+      .where(and(eq(priceRefresh.server, server), inArray(priceRefresh.itemId, noPrice)));
   }
 
   if (ok.length) {
@@ -131,7 +141,7 @@ async function fetchBatch(
       .where(and(eq(priceRefresh.server, server), inArray(priceRefresh.itemId, ok.map((o) => o.itemId))));
   }
   if (missing.length) await markFailed(server, missing, `Not returned by ${provider.id}`);
-  return { updated: ok.length, failed: missing.length };
+  return { updated: ok.length, failed: missing.length + noPrice.length };
 }
 
 /** Back-date the attempt so the item becomes eligible again after PRICE_RETRY_MINUTES. */
