@@ -1,6 +1,6 @@
 # Maple Portfolio
 
-Track the meso value of your MapleStory Classic items over time. Sign in with Google, list what you own, and see your net worth as a daily stock-style chart. Public profiles, per-server prices (Windia / Zenith), and Mystery Fashion Crate market indices.
+Track the meso value of your MapleStory Classic items over time. Sign in with Google, list what you own, and see your net worth as a daily stock-style chart. Per-server prices (Windia / Zenith) from mesos.watch, an NX market, and Mystery Fashion Crate market indices.
 
 **Stack:** Next.js 16 (App Router, server actions) · Better Auth (Google sign-in) · Postgres on Neon · Drizzle ORM · Recharts · Tailwind 4 · Vercel Cron
 
@@ -64,7 +64,6 @@ To add a crate, append an entry to `data/crates.json` (rates should sum to 100) 
 - `/`: landing page and top 10
 - `/dashboard`: your holdings, value chart, add/import items, profile settings
 - `/items` and `/items/<id>`: catalog search and browse, item detail with price history and stats
-- `/u/<username>`: public profile
 - `/indices`, `/indices/<crate>`, `/indices/top-100`: crate indices (see below)
 - `/admin/prices`: add items, set daily prices (only for emails in `ADMIN_EMAILS`)
 

@@ -16,13 +16,6 @@ export default async function DashboardPage() {
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_320px]">
       <div className="min-w-0 space-y-4">
-        {profile.isPublic && (
-          <div className="flex justify-end">
-            <Link href={`/u/${profile.username}`} className="text-sm text-[var(--accent)] hover:underline">
-              View public profile →
-            </Link>
-          </div>
-        )}
         <PortfolioView holdings={holdings} history={history} sparks={sparks} server={profile.server} editable />
         <NxSummary server={profile.server} />
       </div>
@@ -41,7 +34,7 @@ export default async function DashboardPage() {
         </section>
         <section className="card">
           <h2 className="mb-3 font-semibold">Profile</h2>
-          <ProfileForm username={profile.username} server={profile.server} isPublic={profile.isPublic} />
+          <ProfileForm username={profile.username} server={profile.server} />
         </section>
       </aside>
     </div>

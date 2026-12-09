@@ -86,7 +86,7 @@ export function ImportForm() {
   );
 }
 
-export function ProfileForm({ username, server, isPublic }: { username: string; server: Server; isPublic: boolean }) {
+export function ProfileForm({ username, server }: { username: string; server: Server }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateProfile, null);
   return (
     <form action={action} className="space-y-3">
@@ -102,10 +102,6 @@ export function ProfileForm({ username, server, isPublic }: { username: string; 
           ))}
         </select>
       </div>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="isPublic" defaultChecked={isPublic} />
-        Public profile
-      </label>
       <button className="btn-ghost w-full" disabled={pending}>
         {pending ? "Saving…" : "Save profile"}
       </button>

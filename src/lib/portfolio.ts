@@ -34,9 +34,6 @@ export async function getOrCreateProfile(user: { id: string; email: string; name
   throw new Error("Could not allocate a username");
 }
 
-export async function getProfileByUsername(username: string) {
-  return db.query.profile.findFirst({ where: eq(profile.username, username.toLowerCase()) });
-}
 
 /* ───────────── Prices ───────────── */
 

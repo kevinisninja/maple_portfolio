@@ -20,7 +20,6 @@ export type FormState = { ok?: string; error?: string; details?: string[] } | nu
 
 function revalidateAll() {
   revalidatePath("/dashboard");
-  revalidatePath("/u/[username]", "page");
 }
 
 /**
@@ -63,7 +62,6 @@ const profileSchema = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9_]{3,20}$/, "Username must be 3–20 characters: letters, numbers, underscore"),
   server: z.enum(SERVERS),
-  isPublic: z.boolean(),
 });
 
 export async function updateProfile(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -72,7 +70,6 @@ export async function updateProfile(_prev: FormState, formData: FormData): Promi
   const parsed = profileSchema.safeParse({
     username: formData.get("username"),
     server: formData.get("server"),
-    isPublic: formData.get("isPublic") === "on",
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
 
