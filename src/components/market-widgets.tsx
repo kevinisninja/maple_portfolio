@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { fullMesos, mesos } from "@/lib/format";
-import type { BigSaleRow, EquipRow, MoverRow } from "@/lib/market/movers";
+import { TOP_GEAR_LEVEL, type BigSaleRow, type EquipRow, type MoverRow } from "@/lib/market/movers";
 import { describeRoll } from "@/lib/market/queries";
 import type { EquipChart } from "@/lib/market/roll-chart";
 import { EquipPriceChart } from "./equip-price-chart";
@@ -8,15 +8,36 @@ import { Change } from "./change";
 import { ItemIcon } from "./item-icon";
 import { Updated } from "./updated";
 
+/** "171 listed · +12 in 24h": listings now and their change from the reading ~24h ago. */
+export function ListingsNote({ now, prev }: { now: number | null; prev: number | null }) {
+  if (now == null) return <>No listings read</>;
+  const diff = prev == null ? null : now - prev;
+  return (
+    <>
+      {now.toLocaleString()} listed
+      {diff != null && (
+        <>
+          {" · "}
+          <span className={diff > 0 ? "text-[var(--up)]" : diff < 0 ? "text-[var(--down)]" : ""}>
+            {diff > 0 ? "+" : ""}
+            {diff.toLocaleString()}
+          </span>{" "}
+          in 24h
+        </>
+      )}
+    </>
+  );
+}
+
 /** A compact list of items with their price and ~24h change (home page). */
 function MoverList({
   rows,
   qs,
-  showSales = false,
+  showListings = false,
 }: {
   rows: MoverRow[];
   qs: string;
-  showSales?: boolean;
+  showListings?: boolean;
 }) {
   return (
     <ul className="divide-y divide-[var(--border)]">
@@ -34,9 +55,7 @@ function MoverList({
                 {r.name}
               </span>
               <span className="block truncate text-xs text-[var(--muted)]">
-                {showSales
-                  ? `${r.sales7d.toLocaleString()} sold this week`
-                  : r.category}
+                {showListings ? <ListingsNote now={r.listings} prev={r.listingsPrev} /> : r.category}
               </span>
             </span>
             <span className="shrink-0 text-right text-sm tabular-nums">
@@ -117,14 +136,14 @@ export function ScrollMarketWidget({
         </Link>
       </div>
       {rows.length ? (
-        <MoverList rows={rows} qs={qs} showSales />
+        <MoverList rows={rows} qs={qs} showListings />
       ) : (
         <p className="py-4 text-sm text-[var(--muted)]">
           No scroll prices yet.
         </p>
       )}
       <p className="mt-1 text-xs text-[var(--muted)]">
-        Most traded scrolls this week.
+        Most listed scrolls: lowest listing, its change and the change in listings over ~24h.
       </p>
     </section>
   );
@@ -211,7 +230,7 @@ export function EquipMarketWidget({
   return (
     <section className="card">
       <div className="mb-1 flex items-baseline justify-between">
-        <h2 className="font-semibold">Equipment market</h2>
+        <h2 className="font-semibold">Level {TOP_GEAR_LEVEL} gear</h2>
         <Link
           href={`/items?tab=equip${qs ? `&${qs.slice(1)}` : ""}`}
           className="text-sm text-[var(--accent)] hover:underline"
@@ -224,8 +243,8 @@ export function EquipMarketWidget({
           <thead className="text-left text-xs text-[var(--muted)]">
             <tr>
               <th className="py-1 font-normal">Item</th>
-              <th className="py-1 text-right font-normal">Clean</th>
-              <th className="py-1 text-right font-normal">Scrolled</th>
+              <th className="py-1 text-right font-normal">Lowest</th>
+              <th className="py-1 text-right font-normal">Clean sales</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
@@ -244,10 +263,16 @@ export function EquipMarketWidget({
                         {r.name}
                       </span>
                       <span className="block truncate text-xs text-[var(--muted)]">
-                        {r.sales7d.toLocaleString()} sold this week
+                        <ListingsNote now={r.listings} prev={r.listingsPrev} />
                       </span>
                     </span>
                   </Link>
+                </td>
+                <td
+                  className="py-2 text-right tabular-nums"
+                  title={r.price != null ? fullMesos(r.price) : undefined}
+                >
+                  {mesos(r.price)}
                 </td>
                 <td
                   className="py-2 text-right tabular-nums"
@@ -255,24 +280,18 @@ export function EquipMarketWidget({
                 >
                   {mesos(r.clean)}
                 </td>
-                <td
-                  className="py-2 text-right tabular-nums"
-                  title={r.scrolled != null ? fullMesos(r.scrolled) : undefined}
-                >
-                  {mesos(r.scrolled)}
-                </td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
         <p className="py-4 text-sm text-[var(--muted)]">
-          No equipment sales read yet.
+          No level {TOP_GEAR_LEVEL} gear priced yet.
         </p>
       )}
       <p className="mt-1 text-xs text-[var(--muted)]">
-        Most traded equipment this week. Clean = no upgrade slots used; both are
-        medians of recent sales.
+        Most listed level {TOP_GEAR_LEVEL} equipment. Lowest = cheapest copy listed
+        now, any roll; clean sales = median of recent sales with no upgrade slots used.
       </p>
       {charts.length > 0 && (
         <div className="mt-4 border-t border-[var(--border)] pt-3">

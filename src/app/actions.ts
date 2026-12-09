@@ -338,8 +338,8 @@ export async function refreshFeedNow(_prev: FormState, formData: FormData): Prom
     revalidateAll();
     return { ok: `Fetched ${r.claimed} item(s): ${r.updated} updated, ${r.failed} failed` };
   }
-  // mesos.watch: run one market job now (both worlds; it's budgeted like the scheduled runs).
-  const r = await runMarketSync();
+  // mesos.watch: run a short market job now (both worlds; budgeted like the scheduled runs).
+  const r = await runMarketSync({ maxCalls: 45 });
   revalidatePath("/admin/prices");
   revalidateAll();
   if (r.skipped) return { error: r.skipped };

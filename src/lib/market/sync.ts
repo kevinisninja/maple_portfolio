@@ -9,32 +9,50 @@ import { refreshSnapshots } from "@/lib/portfolio";
 import { BudgetExhausted, MesosWatch, type PricesItem, type Sale } from "./client";
 
 /**
- * The market job (every 15 minutes, .github/workflows/market-sync.yml). Each run spends at
- * most RUN_MAX_CALLS mesos.watch calls, in this order:
+ * The market job (every 15 minutes: cron-job.org, with .github/workflows/market-sync.yml
+ * as backup). Each run spends at most RUN_MAX_CALLS mesos.watch calls over up to
+ * RUN_DEADLINE_MS, paced under the API's 60-a-minute limit, in this order:
  *
- * 1. Hourly sweep: every active item's lowest listing and 7-day median, 60 items
- *    a call, into market_state (latest) and market_reading (hourly history). The
- *    site's current price is the lowest listing (outliers excluded); the price
- *    history (item_price) is the 7-day median.
+ * 1. Sweep: every active item's lowest listing, listing count and 7-day median, 60
+ *    items a call, into market_state (latest) and market_reading (hourly history).
+ *    Every item is swept hourly while history backfill is still running, then every
+ *    30 minutes. The site's price is the lowest listing (unless it's a joke listing,
+ *    see writeReadings); price history (item_price) is each day's median of it.
+ *    Item pages also refresh one item on demand once it's 15 minutes old
+ *    (refreshIfStale).
  * 2. Paused items are rechecked daily and become active once they trade.
- * 3. Sales reads, by due time: the newest 150 sales of an item. Their recent
- *    median (clean copies for equipment) checks the lowest listing for outliers,
- *    and they fill sale_day, plus item_price history for equipment and for days
- *    before the sweep started. Busier items are read more often (6h to
- *    4 days), timed so consecutive reads overlap.
- * 4. History backfill: older sales pages, held and crate items first. Gets
- *    BACKFILL_SHARE calls of each run (more when reads are caught up). Reads and
- *    backfill only go out while the account's calls left today cover the rest of
- *    today's sweeps plus DAILY_RESERVE.
+ * 3. Sales reads: every traded item at least daily (equipment every 6 hours once
+ *    backfill is done). A read pages back until it reaches the previous read's newest
+ *    sale, so the sales history (sale_day, sale_roll_day) has no gaps.
+ * 4. History backfill: older sales pages, back to the Classic World launch, for every
+ *    item: held and crate items first, then equipment and NX, then the rest. Gets
+ *    BACKFILL_SHARE calls of each run, and everything reads leave.
+ *
+ * Reads and backfill only go out while the account's calls left today cover the rest
+ * of today's sweeps, on-demand refreshes and DAILY_RESERVE.
  */
-export const RUN_MAX_CALLS = 45;
+export const RUN_MAX_CALLS = 180;
+/** A run stops starting calls after this long (the route's maxDuration is 300s). */
+const RUN_DEADLINE_MS = 230_000;
+/** At most 48 calls a minute, leaving room under the 60-a-minute limit for on-demand refreshes. */
+const MIN_GAP_MS = 1_250;
 /** Calls left alone each day for the account owner's own use. */
 const DAILY_RESERVE = 500;
-const SWEEP_EVERY_MIN = 55;
+/** Calls kept per remaining hour of the day for on-demand refreshes from item pages. */
+const ON_DEMAND_PER_HOUR = 40;
+/** Sweep age before an item is swept again: hourly during history backfill, then every 30 minutes. */
+const SWEEP_EVERY_MIN_BACKFILL = 55;
+const SWEEP_EVERY_MIN = 25;
+/** Item pages refresh their item when its sweep reading is older than this. */
+export const ON_DEMAND_STALE_MIN = 15;
 const PAUSED_RECHECK_HOURS = 24;
 export const READING_RETENTION_DAYS = 7;
-const MIN_INTERVAL_H = 6;
+/** Sales reads: every traded item daily; equipment every 6 hours once history backfill is done. */
+const READ_INTERVAL_H = 24;
+const EQUIP_READ_INTERVAL_H = 6;
 const MAX_INTERVAL_H = 96;
+/** A read pages back at most this far to reach the previous read (9,000 sales). */
+const MAX_READ_PAGES = 60;
 /** The Classic World launch: no sales before this. */
 const LAUNCH_S = Date.parse("2026-10-06T00:00:00Z") / 1000;
 /** Sales windows asked of the API. Backfill cursors only work with the same `days`. */
@@ -43,24 +61,27 @@ const SALES_DAYS = 90;
 const RECENT_WINDOW_S = 24 * 3600;
 const RECENT_MIN_SALES = 5;
 const RECENT_FALLBACK_SALES = 20;
-/** A lowest listing more than this many times off the recent median is ignored. */
+/** A lowest listing more than this many times the recent sales median is ignored. */
 const OUTLIER_FACTOR = 3;
 /** item_price.source values the job writes. */
-const SOURCE_MEDIAN = "mesos.watch";
+const SOURCE_LISTING = "mesos.watch:listing";
 const SOURCE_SALES = "mesos.watch:sales";
 /** Sales at or above this (per piece) are kept individually in big_sale. */
 export const BIG_SALE_MIN = 1_000_000;
 /** Items with a big sale this week are read at least this often, so big sales surface within a day. */
 const BIG_TICKET_INTERVAL_H = 24;
 /** Calls per run kept for history backfill while it has work (see runMarketSync). */
-const BACKFILL_SHARE = 15;
+const BACKFILL_SHARE = 60;
 
 export type SyncResult = {
   calls: number;
   dailyRemaining: number | null;
+  dailyLimit?: number | null;
   swept: number;
   activated: number;
   salesRead: number;
+  /** Pages those reads took (a read pages back to the previous one). */
+  readPages?: number;
   backfillPages: number;
   skipped?: string;
   /** Why the run ended early: its call budget ran out, or mesos.watch's per-minute limit (429). */
@@ -71,25 +92,26 @@ export type SyncResult = {
 type Grade = "all" | "clean" | "scrolled";
 
 export async function runMarketSync({ maxCalls = RUN_MAX_CALLS } = {}): Promise<SyncResult> {
-  const result: SyncResult = { calls: 0, dailyRemaining: null, swept: 0, activated: 0, salesRead: 0, backfillPages: 0, errors: [] };
+  const result: SyncResult = { calls: 0, dailyRemaining: null, swept: 0, activated: 0, salesRead: 0, readPages: 0, backfillPages: 0, errors: [] };
   if (!(await takeLease())) return { ...result, skipped: "Another run is in progress" };
-  const mw = new MesosWatch(maxCalls);
+  const mw = new MesosWatch(maxCalls, { minGapMs: MIN_GAP_MS, deadline: Date.now() + RUN_DEADLINE_MS, waitOn429: 60 });
   try {
     await ensureStateRows();
     const priced = new Set<Server>();
     try {
+      const historyDone = !(await historyPending());
+      const sweepMin = historyDone ? SWEEP_EVERY_MIN : SWEEP_EVERY_MIN_BACKFILL;
       // Each step adds to `result` as it goes, so a run cut short still reports what it did.
-      for (const server of SERVERS) await sweep(mw, server, result, priced);
+      for (const server of SERVERS) await sweep(mw, server, sweepMin, result, priced);
       // Each later call only goes out while today's calls left cover what's still needed
       // after it (checked per call: until the first answer, the count isn't known).
-      const plan = await budgetPlan();
+      const plan = await budgetPlan(sweepMin);
       const affords = (need: number) => () => mw.dailyRemaining == null || mw.dailyRemaining > need;
       // Sweeps (the site's prices) come first; reads and history backfill share the
-      // rest, with BACKFILL_SHARE of each run kept for backfill while it has work, so
-      // history fills in even while reads have a backlog (reads can slip a day).
-      const affordable = affords(DAILY_RESERVE + plan.sweepsLeftToday);
+      // rest, with BACKFILL_SHARE of each run kept for backfill while it has work.
+      const affordable = affords(DAILY_RESERVE + plan.sweepsLeftToday + plan.onDemandLeftToday);
       const keep = (await backfillPending()) && affordable() ? Math.min(BACKFILL_SHARE, mw.left) : 0;
-      await readDueSales(mw, affordable, keep, result, priced);
+      await readDueSales(mw, affordable, keep, historyDone, result, priced);
       await backfill(mw, affordable, result);
     } catch (err) {
       if (!(err instanceof BudgetExhausted)) throw err;
@@ -102,6 +124,7 @@ export async function runMarketSync({ maxCalls = RUN_MAX_CALLS } = {}): Promise<
   } finally {
     result.calls = mw.calls;
     result.dailyRemaining = mw.dailyRemaining;
+    result.dailyLimit = mw.dailyLimit;
     await releaseLease(result);
   }
   return result;
@@ -111,7 +134,7 @@ export async function runMarketSync({ maxCalls = RUN_MAX_CALLS } = {}): Promise<
 
 async function takeLease(): Promise<boolean> {
   const res = await db.execute(sql`
-    INSERT INTO sync_state (key, value, updated_at) VALUES ('market:lease', to_jsonb(now() + interval '5 minutes'), now())
+    INSERT INTO sync_state (key, value, updated_at) VALUES ('market:lease', to_jsonb(now() + interval '6 minutes'), now())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
       WHERE (sync_state.value #>> '{}')::timestamptz < now()
     RETURNING key
@@ -151,28 +174,43 @@ async function ensureStateRows() {
   `);
 }
 
-/** Sweep calls still needed today, so reads and backfill never starve the site's prices. */
-async function budgetPlan() {
+/** Sweep and on-demand calls still needed today, so reads and backfill never starve the site's prices. */
+async function budgetPlan(sweepMin: number) {
   const res = await db.execute<{ active: number; hours: number }>(sql`
     SELECT
       (SELECT count(*) FROM item WHERE feed_status = 'active' AND game_id IS NOT NULL AND NOT hidden)::int AS active,
       extract(epoch FROM date_trunc('day', now()) + interval '1 day' - now())::float8 / 3600 AS hours
   `);
   const { active, hours } = res.rows[0];
-  const sweepsPerHour = Math.ceil(Number(active) / 60) * SERVERS.length;
-  return { sweepsLeftToday: Math.ceil(Number(hours) * sweepsPerHour) };
+  const passesPerHour = Math.ceil(60 / (sweepMin + 5));
+  const sweepsPerHour = Math.ceil(Number(active) / 60) * SERVERS.length * passesPerHour;
+  return {
+    sweepsLeftToday: Math.ceil(Number(hours) * sweepsPerHour),
+    onDemandLeftToday: Math.ceil(Number(hours) * ON_DEMAND_PER_HOUR),
+  };
+}
+
+/** History isn't complete while some traded item's backfill hasn't finished (or started). */
+async function historyPending(): Promise<boolean> {
+  const res = await db.execute(sql`
+    SELECT 1 FROM market_state m JOIN item i ON i.id = m.item_id
+    WHERE i.feed_status = 'active' AND NOT i.hidden AND i.game_id IS NOT NULL AND NOT m.backfill_done
+      AND (m.backfill_before IS NOT NULL OR (m.backfill_pages = 0 AND coalesce(m.sales_7d, 0) > 0))
+    LIMIT 1
+  `);
+  return res.rows.length > 0;
 }
 
 /* ───────────── 1–2. Hourly sweep and paused recheck ───────────── */
 
-async function sweep(mw: MesosWatch, server: Server, result: SyncResult, priced: Set<Server>) {
+async function sweep(mw: MesosWatch, server: Server, sweepMin: number, result: SyncResult, priced: Set<Server>) {
   const errors = result.errors;
   let swept = 0;
   while (mw.left > 0) {
     const due = await db.execute<{ item_id: number; game_id: number; feed_status: string }>(sql`
       SELECT m.item_id, i.game_id, i.feed_status FROM market_state m JOIN item i ON i.id = m.item_id
       WHERE m.server = ${server} AND NOT i.hidden AND i.game_id IS NOT NULL AND (
-        (i.feed_status = 'active' AND (m.reading_at IS NULL OR m.reading_at < now() - ${`${SWEEP_EVERY_MIN} minutes`}::interval))
+        (i.feed_status = 'active' AND (m.reading_at IS NULL OR m.reading_at < now() - ${`${sweepMin} minutes`}::interval))
         OR (i.feed_status = 'paused' AND (m.reading_at IS NULL OR m.reading_at < now() - ${`${PAUSED_RECHECK_HOURS} hours`}::interval)))
       ORDER BY m.reading_at NULLS FIRST, m.item_id
       LIMIT 60
@@ -180,13 +218,7 @@ async function sweep(mw: MesosWatch, server: Server, result: SyncResult, priced:
     if (!due.rows.length) break;
     const byGameId = new Map(due.rows.map((r) => [Number(r.game_id), r]));
     const answer = await pricesIsolatingFailures(mw, server, [...byGameId.keys()], errors);
-    const rows = answer.flatMap((a) => {
-      const r = byGameId.get(a.item_id);
-      if (!r) return [];
-      const lowest = a.cheapest_unit == null ? null : Math.round(a.cheapest_unit);
-      const median7d = a.typical == null ? null : Math.round(a.typical);
-      return [{ item_id: Number(r.item_id), status: r.feed_status, lowest, median7d, sales7d: a.sales ?? 0, listings: a.listings ?? 0 }];
-    });
+    const rows = readingRows(answer, byGameId);
     // Items the API didn't answer for (or errored on) still count as read, so the sweep
     // moves on; they're tried again next hour.
     const answered = new Set(rows.map((r) => r.item_id));
@@ -230,21 +262,31 @@ async function pricesIsolatingFailures(mw: MesosWatch, server: Server, ids: numb
 
 type ReadingRow = { item_id: number; status: string; lowest: number | null; median7d: number | null; sales7d: number; listings: number };
 
+function readingRows(answer: PricesItem[], byGameId: Map<number, { item_id: number; feed_status: string }>): ReadingRow[] {
+  return answer.flatMap((a) => {
+    const r = byGameId.get(a.item_id);
+    if (!r) return [];
+    const lowest = a.cheapest_unit == null ? null : Math.round(a.cheapest_unit);
+    const median7d = a.typical == null ? null : Math.round(a.typical);
+    return [{ item_id: Number(r.item_id), status: r.feed_status, lowest, median7d, sales7d: a.sales ?? 0, listings: a.listings ?? 0 }];
+  });
+}
+
 async function writeReadings(server: Server, rows: ReadingRow[], unanswered: number[]) {
   const today = todayUtc();
   const json = JSON.stringify(rows);
   const x = sql`jsonb_to_recordset(${json}::jsonb) AS x(item_id int, status text, lowest bigint, median7d bigint, sales7d int, listings int)`;
-  // The site's price: the lowest listing, unless it's a joke or mistake (more than
-  // OUTLIER_FACTOR off the recent sales median), then that median. With no sales to
-  // check against, a listing alone doesn't set a price.
+  // The site's price: the lowest listing. A listing more than OUTLIER_FACTOR above the
+  // recent sales median (clean copies for equipment; else the 7-day median) is a joke or
+  // a thin market, so that median stands in; a cheap listing is a real offer and stands.
+  // With nothing listed, the median.
+  const ref = sql`coalesce(m.recent_price, x.median7d)`;
   await db.execute(sql`
     UPDATE market_state m SET reading_at = now(), lowest = x.lowest, median_7d = x.median7d, sales_7d = x.sales7d,
       listings = x.listings,
       current_price = CASE
-        WHEN coalesce(m.recent_price, x.median7d) IS NULL THEN NULL
-        WHEN x.lowest IS NULL THEN coalesce(m.recent_price, x.median7d)
-        WHEN x.lowest > coalesce(m.recent_price, x.median7d) * ${OUTLIER_FACTOR}
-          OR x.lowest * ${OUTLIER_FACTOR} < coalesce(m.recent_price, x.median7d) THEN coalesce(m.recent_price, x.median7d)
+        WHEN x.lowest IS NULL THEN ${ref}
+        WHEN ${ref} IS NOT NULL AND x.lowest > ${ref} * ${OUTLIER_FACTOR} THEN ${ref}
         ELSE x.lowest END
     FROM ${x} WHERE m.item_id = x.item_id AND m.server = ${server}
   `);
@@ -259,67 +301,137 @@ async function writeReadings(server: Server, rows: ReadingRow[], unanswered: num
     ON CONFLICT (item_id, server, at) DO UPDATE SET lowest = EXCLUDED.lowest, median_7d = EXCLUDED.median_7d,
       sales_7d = EXCLUDED.sales_7d, listings = EXCLUDED.listings, price = EXCLUDED.price
   `);
-  // Price history (item_price, one row a day): the 7-day median, overwritten each
-  // sweep, so a day ends on its last reading. Equipment has no 7-day median (copies
-  // differ); its history comes from clean-copy sales instead (ingestSales).
+  // Price history (item_price, one row a day): the median of the day's readings of the
+  // site's price, so one odd hour doesn't set the day; volume = listings at the latest.
+  // Days before this source started keep their sales-median history.
+  const ids = rows.filter((r) => r.status === "active").map((r) => r.item_id);
+  if (!ids.length) return;
   await db.execute(sql`
     INSERT INTO item_price (item_id, server, day, price, source, volume)
-    SELECT x.item_id, ${server}::server, ${today}::date, x.median7d, ${SOURCE_MEDIAN}, x.sales7d
-    FROM ${x} WHERE x.median7d IS NOT NULL
+    SELECT r.item_id, ${server}::server, ${today}::date,
+      round(percentile_cont(0.5) WITHIN GROUP (ORDER BY r.price))::bigint, ${SOURCE_LISTING},
+      (array_agg(r.listings ORDER BY r.at DESC))[1]
+    FROM market_reading r
+    WHERE r.server = ${server} AND r.item_id = ANY(${intArray(ids)}) AND r.price IS NOT NULL
+      AND r.at >= (${today}::date)::timestamp AT TIME ZONE 'UTC'
+    GROUP BY r.item_id
     ON CONFLICT (item_id, server, day) DO UPDATE SET price = EXCLUDED.price, source = EXCLUDED.source,
       volume = EXCLUDED.volume, updated_at = now()
       WHERE item_price.source <> 'manual'
   `);
 }
 
+/**
+ * Item pages: re-sweep one item (one call) when its reading is over ON_DEMAND_STALE_MIN
+ * old, so a viewed item is at most that stale. Claims the item first so concurrent
+ * viewers don't each spend a call; skipped when today's calls are nearly gone. Returns
+ * whether it refreshed.
+ */
+export async function refreshIfStale(itemId: number, server: Server): Promise<boolean> {
+  if (process.env.PRICE_PROVIDER !== "mesos.watch" || !process.env.MESOS_WATCH_API_KEY) return false;
+  const claim = await db.execute<{ game_id: number; feed_status: string; prev: string | null }>(sql`
+    UPDATE market_state m SET reading_at = now()
+    FROM item i, (SELECT reading_at AS prev FROM market_state WHERE item_id = ${itemId} AND server = ${server}) o
+    WHERE m.item_id = ${itemId} AND m.server = ${server} AND i.id = m.item_id
+      AND i.game_id IS NOT NULL AND NOT i.hidden AND i.feed_status = 'active'
+      AND (m.reading_at IS NULL OR m.reading_at < now() - ${`${ON_DEMAND_STALE_MIN} minutes`}::interval)
+      AND coalesce((SELECT (value ->> 'dailyRemaining')::int FROM sync_state WHERE key = 'market:last-run'), ${DAILY_RESERVE * 3})
+        > ${DAILY_RESERVE * 2}
+    RETURNING i.game_id, i.feed_status, o.prev::text AS prev
+  `);
+  const row = claim.rows[0];
+  if (!row) return false;
+  try {
+    const mw = new MesosWatch(1, { timeoutMs: 4_000 });
+    const answer = await mw.prices(server, [Number(row.game_id)]);
+    const rows = readingRows(answer, new Map([[Number(row.game_id), { item_id: itemId, feed_status: row.feed_status }]]));
+    await writeReadings(server, rows, rows.length ? [] : [itemId]);
+    return rows.length > 0;
+  } catch (err) {
+    // Put the old time back so the next view (or the sweep) tries again.
+    await db.execute(sql`
+      UPDATE market_state SET reading_at = ${row.prev}::timestamptz WHERE item_id = ${itemId} AND server = ${server}
+    `);
+    console.warn(`[market] on-demand refresh of ${itemId} on ${server} failed`, err);
+    return false;
+  }
+}
+
 /* ───────────── 3. Sales reads ───────────── */
 
 type SalesTarget = { item_id: number; server: Server; game_id: number; tuc: number; backfill_pages: number };
+type ReadTarget = SalesTarget & { newest_s: number | null; sales_7d: number | null };
 
-async function readDueSales(mw: MesosWatch, affordable: () => boolean, keep: number, result: SyncResult, priced: Set<Server>) {
+async function readDueSales(
+  mw: MesosWatch,
+  affordable: () => boolean,
+  keep: number,
+  historyDone: boolean,
+  result: SyncResult,
+  priced: Set<Server>,
+) {
   const errors = result.errors;
-  // Already read once and no sales this week on this world (per the hourly sweep):
-  // nothing new to read, so don't spend a call; look again after the longest interval.
+  // Already read once and no sales this week on this world (per the sweep): nothing
+  // new to read, so don't spend a call; look again after the longest interval.
   await db.execute(sql`
     UPDATE market_state SET next_due_at = now() + ${`${MAX_INTERVAL_H} hours`}::interval
     WHERE next_due_at <= now() AND backfill_pages > 0 AND reading_at IS NOT NULL AND coalesce(sales_7d, 0) = 0
   `);
   const crates = crateGameIds();
-  const due = await db.execute<SalesTarget>(sql`
-    SELECT m.item_id, m.server, i.game_id, coalesce((i.stats ->> 'tuc')::int, 0) AS tuc, m.backfill_pages
+  const due = await db.execute<ReadTarget>(sql`
+    SELECT m.item_id, m.server, i.game_id, coalesce((i.stats ->> 'tuc')::int, 0) AS tuc, m.backfill_pages,
+      extract(epoch FROM m.newest_sale_at)::float8 AS newest_s, m.sales_7d
     FROM market_state m JOIN item i ON i.id = m.item_id
     WHERE i.feed_status = 'active' AND NOT i.hidden AND i.game_id IS NOT NULL AND m.next_due_at <= now()
     ORDER BY (EXISTS (SELECT 1 FROM holding h WHERE h.item_id = m.item_id)) DESC,
       (i.game_id = ANY(${crates.length ? intArray(crates) : sql`ARRAY[]::int[]`})) DESC,
+      (coalesce((i.stats ->> 'tuc')::int, 0) > 0) DESC,
       coalesce(m.sales_7d, 0) DESC, m.next_due_at, m.item_id
     LIMIT ${Math.max(0, mw.left - keep)}
   `);
   for (const t of due.rows) {
     if (mw.left <= keep || !affordable()) break;
+    const prev = t.newest_s == null ? null : Number(t.newest_s);
+    // Pages needed to reach the previous read, from the item's weekly pace. A read that
+    // doesn't fit in what this run has left waits for the next, rather than leaving a gap.
+    const perHour = Number(t.sales_7d ?? 0) / 168;
+    const need = prev == null ? 1 : Math.min(MAX_READ_PAGES, Math.ceil((perHour * (Date.now() / 1000 - prev)) / 3600 / 150) + 1);
+    if (mw.left - keep < need) continue;
     try {
-      const page = await mw.sales(t.server, Number(t.game_id), { days: SALES_DAYS });
-      await ingestSales(t, page.sales, { recent: true });
-      const n = page.sales.length;
-      // Sales per hour, from the span this page covers (or the whole window when it isn't full).
-      const spanH = page.next_before && n > 1 ? Math.max(1, (page.sales[0].sold_at - page.sales[n - 1].sold_at) / 3600) : SALES_DAYS * 24;
-      const perHour = n / spanH;
-      const bigTicket = page.sales.some((x) => x.unit_price >= BIG_SALE_MIN && x.sold_at >= Date.now() / 1000 - 7 * 86400);
-      const intervalH = Math.min(
-        perHour > 0 ? clamp((0.8 * 150) / perHour, MIN_INTERVAL_H, MAX_INTERVAL_H) : MAX_INTERVAL_H,
-        bigTicket ? BIG_TICKET_INTERVAL_H : MAX_INTERVAL_H,
-      );
-      const oldest = n ? page.sales[n - 1].sold_at : null;
-      // The first read also starts the history backfill from where this page ends.
+      const first = await mw.sales(t.server, Number(t.game_id), { days: SALES_DAYS });
+      // Only sales newer than the previous read's newest: batches never overlap, so day
+      // totals add up. An item's first tracked read takes its page as is.
+      const fresh = prev == null ? [...first.sales] : first.sales.filter((x) => x.sold_at > prev);
+      let cursor = first.next_before;
+      let oldest = first.sales.length ? first.sales[first.sales.length - 1].sold_at : null;
+      let pages = 1;
+      while (prev != null && cursor && oldest != null && oldest > prev && pages < MAX_READ_PAGES && mw.left > 0 && affordable()) {
+        const page = await mw.sales(t.server, Number(t.game_id), { days: SALES_DAYS, before: String(cursor) });
+        pages++;
+        fresh.push(...page.sales.filter((x) => x.sold_at > prev));
+        cursor = page.next_before;
+        oldest = page.sales.length ? page.sales[page.sales.length - 1].sold_at : null;
+      }
+      await ingestSales(t, fresh, { recent: first.sales, merge: prev == null ? "max" : "add" });
+      const n = first.sales.length;
+      const bigTicket = first.sales.some((x) => x.unit_price >= BIG_SALE_MIN && x.sold_at >= Date.now() / 1000 - 7 * 86400);
+      const base = Number(t.tuc) > 0 && historyDone ? EQUIP_READ_INTERVAL_H : READ_INTERVAL_H;
+      const intervalH = Math.min(base, bigTicket ? BIG_TICKET_INTERVAL_H : MAX_INTERVAL_H);
+      const newest = n ? first.sales[0].sold_at : null;
+      const firstOldest = n ? first.sales[n - 1].sold_at : null;
+      // The first read also starts the history backfill from where its page ends.
       const startBackfill = Number(t.backfill_pages) === 0;
-      const done = !page.next_before || (oldest != null && oldest < LAUNCH_S);
+      const done = !first.next_before || (firstOldest != null && firstOldest < LAUNCH_S);
       await db.execute(sql`
         UPDATE market_state SET last_sync_at = now(), next_due_at = now() + ${`${Math.round(intervalH * 60)} minutes`}::interval,
-          last_error = NULL
-          ${startBackfill ? sql`, backfill_before = ${page.next_before == null ? null : String(page.next_before)}, backfill_pages = 1,
-            backfill_oldest_at = ${oldest == null ? null : new Date(oldest * 1000).toISOString()}::timestamptz, backfill_done = ${done}` : sql``}
+          last_error = NULL,
+          newest_sale_at = greatest(newest_sale_at, ${newest == null ? null : new Date(newest * 1000).toISOString()}::timestamptz)
+          ${startBackfill ? sql`, backfill_before = ${first.next_before == null ? null : String(first.next_before)}, backfill_pages = 1,
+            backfill_oldest_at = ${firstOldest == null ? null : new Date(firstOldest * 1000).toISOString()}::timestamptz, backfill_done = ${done}` : sql``}
         WHERE item_id = ${t.item_id} AND server = ${t.server}
       `);
       result.salesRead++;
+      result.readPages = (result.readPages ?? 0) + pages;
       priced.add(t.server);
     } catch (err) {
       if (err instanceof BudgetExhausted) throw err;
@@ -332,10 +444,6 @@ async function readDueSales(mw: MesosWatch, affordable: () => boolean, keep: num
       `);
     }
   }
-}
-
-function clamp(v: number, lo: number, hi: number) {
-  return Math.min(hi, Math.max(lo, v));
 }
 
 function median(sorted: number[]) {
@@ -353,11 +461,31 @@ function gradeOf(sale: Sale, tuc: number): Grade {
 const dayOf = (s: number) => new Date(s * 1000).toISOString().slice(0, 10);
 
 /**
- * Store a page of sales: per-day medians per grade (sale_day), the primary
- * grade's past days into item_price, and, for the newest page, the recent price
+ * How a batch of sales combines with the day rows already stored. "add": the batch
+ * doesn't overlap anything stored (a read past the previous one, or a backfill page),
+ * so counts add up and the median becomes the sales-weighted mean of the two (exact
+ * when a day fits in one batch, close otherwise). "max": it may overlap (an item's
+ * first tracked read), so a day keeps whichever saw more of it.
+ */
+type Merge = "add" | "max";
+
+function dayMerge(table: "sale_day" | "sale_roll_day", merge: Merge) {
+  const t = sql.raw(table);
+  return merge === "add"
+    ? sql`sales = ${t}.sales + EXCLUDED.sales,
+        median = round((${t}.median::numeric * ${t}.sales + EXCLUDED.median::numeric * EXCLUDED.sales) / (${t}.sales + EXCLUDED.sales))::bigint,
+        low = least(${t}.low, EXCLUDED.low), high = greatest(${t}.high, EXCLUDED.high)`
+    : sql`sales = EXCLUDED.sales, median = EXCLUDED.median, low = EXCLUDED.low, high = EXCLUDED.high
+        WHERE EXCLUDED.sales >= ${t}.sales`;
+}
+
+/**
+ * Store a batch of sales: per-day medians per grade (sale_day), the primary grade's
+ * past days into item_price (days without a listing price), per-copy days for
+ * equipment, big sales, and, from a read's newest page (`recent`), the recent price
  * and the common rolls.
  */
-async function ingestSales(t: SalesTarget, sales: Sale[], { recent }: { recent: boolean }) {
+async function ingestSales(t: SalesTarget, sales: Sale[], { recent, merge }: { recent: Sale[] | null; merge: Merge }) {
   const tuc = Number(t.tuc);
   const primary: Grade = tuc > 0 ? "clean" : "all";
   const today = todayUtc();
@@ -375,16 +503,13 @@ async function ingestSales(t: SalesTarget, sales: Sale[], { recent }: { recent: 
   if (days.length) {
     const json = JSON.stringify(days);
     const x = sql`jsonb_to_recordset(${json}::jsonb) AS x(day date, grade text, sales int, median bigint, low bigint, high bigint)`;
-    // A day split across pages keeps whichever page saw more of it.
     await db.execute(sql`
       INSERT INTO sale_day (item_id, server, day, grade, sales, median, low, high)
       SELECT ${t.item_id}, ${t.server}::server, x.day, x.grade, x.sales, x.median, x.low, x.high FROM ${x}
-      ON CONFLICT (item_id, server, day, grade) DO UPDATE SET sales = EXCLUDED.sales, median = EXCLUDED.median,
-        low = EXCLUDED.low, high = EXCLUDED.high
-        WHERE EXCLUDED.sales >= sale_day.sales
+      ON CONFLICT (item_id, server, day, grade) DO UPDATE SET ${dayMerge("sale_day", merge)}
     `);
-    // History from sales, for days the sweep didn't cover (before it started, and
-    // equipment): only fills gaps and its own earlier rows.
+    // History from sales for past days without a listing price (before listing history
+    // began): only fills gaps and its own earlier rows.
     await db.execute(sql`
       INSERT INTO item_price (item_id, server, day, price, source, volume)
       SELECT item_id, server, day, median, ${SOURCE_SALES}, sales FROM sale_day
@@ -395,7 +520,7 @@ async function ingestSales(t: SalesTarget, sales: Sale[], { recent }: { recent: 
         WHERE item_price.source = ${SOURCE_SALES}
     `);
   }
-  if (tuc > 0) await ingestRolls(t, sales, tuc);
+  if (tuc > 0) await ingestRolls(t, sales, tuc, merge);
   const big = sales.filter((x) => x.unit_price >= BIG_SALE_MIN);
   if (big.length) {
     const rows = big.map((x) => ({
@@ -417,7 +542,7 @@ async function ingestSales(t: SalesTarget, sales: Sale[], { recent }: { recent: 
 
   const now = Date.now() / 1000;
   const recentOf = (grade: Grade) => {
-    const g = sales.filter((s) => gradeOf(s, tuc) === grade); // newest first
+    const g = recent.filter((s) => gradeOf(s, tuc) === grade); // newest first
     const lastDay = g.filter((s) => s.sold_at >= now - RECENT_WINDOW_S);
     const pick = lastDay.length >= RECENT_MIN_SALES ? lastDay : g.slice(0, RECENT_FALLBACK_SALES);
     if (!pick.length) return null;
@@ -431,19 +556,9 @@ async function ingestSales(t: SalesTarget, sales: Sale[], { recent }: { recent: 
   const scrolled = tuc > 0 ? recentOf("scrolled") : null;
   await db.execute(sql`
     UPDATE market_state SET recent_price = ${main?.price ?? null}, recent_scrolled = ${scrolled?.price ?? null},
-      recent_sales = ${main?.sales ?? null}, recent_span_s = ${main?.spanS ?? null}, rolls = ${JSON.stringify(rollsOf(sales, tuc))}::jsonb
+      recent_sales = ${main?.sales ?? null}, recent_span_s = ${main?.spanS ?? null}, rolls = ${JSON.stringify(rollsOf(recent, tuc))}::jsonb
     WHERE item_id = ${t.item_id} AND server = ${t.server}
   `);
-  if (main && tuc > 0) {
-    // Equipment: today's history point is the recent clean-copy median.
-    await db.execute(sql`
-      INSERT INTO item_price (item_id, server, day, price, source, volume)
-      VALUES (${t.item_id}, ${t.server}::server, ${today}::date, ${main.price}, ${SOURCE_SALES}, ${main.sales})
-      ON CONFLICT (item_id, server, day) DO UPDATE SET price = EXCLUDED.price, source = EXCLUDED.source,
-        volume = EXCLUDED.volume, updated_at = now()
-        WHERE item_price.source = ${SOURCE_SALES}
-    `);
-  }
 }
 
 /** A copy's stats as stored: zero stats dropped, keys sorted, slots always present. */
@@ -455,7 +570,7 @@ export function canonicalStats(stats: Record<string, number> | null): Record<str
 }
 
 /** Equipment: per-day, per-copy summaries (sale_roll_day), so particular rolls can be priced over time. */
-async function ingestRolls(t: SalesTarget, sales: Sale[], tuc: number) {
+async function ingestRolls(t: SalesTarget, sales: Sale[], tuc: number, merge: Merge) {
   const groups = new Map<string, { day: string; stats: Record<string, number>; prices: number[]; grade: Grade }>();
   for (const s of sales) {
     const stats = canonicalStats(s.stats);
@@ -483,9 +598,7 @@ async function ingestRolls(t: SalesTarget, sales: Sale[], tuc: number) {
     SELECT ${t.item_id}, ${t.server}::server, x.day, x.roll_key, x.stats, x.grade, x.sales, x.median, x.low, x.high
     FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
       AS x(day date, roll_key text, stats jsonb, grade text, sales int, median bigint, low bigint, high bigint)
-    ON CONFLICT (item_id, server, day, roll_key) DO UPDATE SET sales = EXCLUDED.sales, median = EXCLUDED.median,
-      low = EXCLUDED.low, high = EXCLUDED.high
-      WHERE EXCLUDED.sales >= sale_roll_day.sales
+    ON CONFLICT (item_id, server, day, roll_key) DO UPDATE SET ${dayMerge("sale_roll_day", merge)}
   `);
 }
 
@@ -519,46 +632,44 @@ async function backfillPending(): Promise<boolean> {
 
 async function backfill(mw: MesosWatch, affordable: () => boolean, result: SyncResult) {
   const errors = result.errors;
-  const calls = mw.left;
-  if (calls <= 0 || !affordable()) return;
   const crates = crateGameIds();
   const cratesArr = crates.length ? intArray(crates) : sql`ARRAY[]::int[]`;
-  // Held items, then crate items, then Zenith (cheap), then NX looks, then other equipment.
-  // Windia's busiest items are capped: walking all of their history would take weeks of calls.
-  const rows = await db.execute<SalesTarget & { backfill_before: string; cap_pages: number; floor_s: number }>(sql`
-    SELECT m.item_id, m.server, i.game_id, coalesce((i.stats ->> 'tuc')::int, 0) AS tuc, m.backfill_pages, m.backfill_before,
-      CASE WHEN p.held OR p.crate OR m.server = 'zenith' OR p.nx THEN 400 WHEN i.tab = 'equip' THEN 60 ELSE 10 END AS cap_pages,
-      CASE WHEN p.held OR p.crate OR m.server = 'zenith' OR p.nx OR i.tab <> 'equip' THEN ${LAUNCH_S}
-        ELSE extract(epoch FROM now() - interval '30 days')::int END AS floor_s
-    FROM market_state m JOIN item i ON i.id = m.item_id
-    CROSS JOIN LATERAL (SELECT
-      EXISTS (SELECT 1 FROM holding h WHERE h.item_id = i.id) AS held,
-      i.game_id = ANY(${cratesArr}) AS crate,
-      (i.tab = 'cash' OR (i.tab = 'equip' AND coalesce((i.stats ->> 'tuc')::int, 0) = 0)) AS nx) p
-    WHERE i.feed_status = 'active' AND NOT i.hidden AND NOT m.backfill_done AND m.backfill_before IS NOT NULL
-    ORDER BY p.held DESC, p.crate DESC, (m.server = 'zenith') DESC, p.nx DESC, (i.tab = 'equip') DESC, m.backfill_pages, m.item_id
-    LIMIT ${calls}
-  `);
-  for (const t of rows.rows) {
-    if (mw.left <= 0 || !affordable()) break;
-    try {
-      const page = await mw.sales(t.server, Number(t.game_id), { days: SALES_DAYS, before: t.backfill_before });
-      await ingestSales(t, page.sales, { recent: false });
-      const n = page.sales.length;
-      const oldest = n ? page.sales[n - 1].sold_at : null;
-      const done =
-        !page.next_before || n === 0 || (oldest != null && oldest < Number(t.floor_s)) || Number(t.backfill_pages) + 1 >= Number(t.cap_pages);
-      await db.execute(sql`
-        UPDATE market_state SET backfill_before = ${page.next_before == null ? null : String(page.next_before)},
-          backfill_pages = backfill_pages + 1, backfill_done = ${done},
-          backfill_oldest_at = coalesce(${oldest == null ? null : new Date(oldest * 1000).toISOString()}::timestamptz, backfill_oldest_at)
-        WHERE item_id = ${t.item_id} AND server = ${t.server}
-      `);
-      result.backfillPages++;
-    } catch (err) {
-      if (err instanceof BudgetExhausted) throw err;
-      errors.push(`backfill ${t.server} ${t.game_id}: ${err instanceof Error ? err.message : String(err)}`);
+  // Every item back to launch: held items, then crate items, then equipment and NX
+  // looks, then the rest; fewest pages first within each, so items advance together.
+  // Passes repeat while calls are left, so the last few busy items still get them all.
+  while (mw.left > 0 && affordable()) {
+    const rows = await db.execute<SalesTarget & { backfill_before: string }>(sql`
+      SELECT m.item_id, m.server, i.game_id, coalesce((i.stats ->> 'tuc')::int, 0) AS tuc, m.backfill_pages, m.backfill_before
+      FROM market_state m JOIN item i ON i.id = m.item_id
+      WHERE i.feed_status = 'active' AND NOT i.hidden AND NOT m.backfill_done AND m.backfill_before IS NOT NULL
+      ORDER BY EXISTS (SELECT 1 FROM holding h WHERE h.item_id = i.id) DESC, (i.game_id = ANY(${cratesArr})) DESC,
+        (i.tab IN ('equip', 'cash')) DESC, m.backfill_pages, m.item_id
+      LIMIT ${mw.left}
+    `);
+    if (!rows.rows.length) return;
+    let progressed = false;
+    for (const t of rows.rows) {
+      if (mw.left <= 0 || !affordable()) return;
+      try {
+        const page = await mw.sales(t.server, Number(t.game_id), { days: SALES_DAYS, before: t.backfill_before });
+        await ingestSales(t, page.sales, { recent: null, merge: "add" });
+        const n = page.sales.length;
+        const oldest = n ? page.sales[n - 1].sold_at : null;
+        const done = !page.next_before || n === 0 || (oldest != null && oldest < LAUNCH_S);
+        await db.execute(sql`
+          UPDATE market_state SET backfill_before = ${page.next_before == null ? null : String(page.next_before)},
+            backfill_pages = backfill_pages + 1, backfill_done = ${done},
+            backfill_oldest_at = coalesce(${oldest == null ? null : new Date(oldest * 1000).toISOString()}::timestamptz, backfill_oldest_at)
+          WHERE item_id = ${t.item_id} AND server = ${t.server}
+        `);
+        result.backfillPages++;
+        progressed = true;
+      } catch (err) {
+        if (err instanceof BudgetExhausted) throw err;
+        errors.push(`backfill ${t.server} ${t.game_id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
+    if (!progressed) return;
   }
 }
 

@@ -53,9 +53,9 @@ export function PriceDataTable({ rows, gear }: { rows: PriceDataRow[]; gear: boo
         </div>
       )}
       <p className="text-xs text-[var(--muted)]">
-        7-day median: mesos.watch&apos;s median over the past week (volume = sales that week), the day&apos;s last hourly
-        reading. Sales median: the median of that day&apos;s sales we read (volume = those sales; busy items are
-        sampled). {gear && "Clean = no upgrade slots used; equipment history uses clean copies."}
+        Lowest listing: the median of the day&apos;s readings of the cheapest listing (volume = listings at the latest
+        reading), the price source from Dec 9, 2026. 7-day median: mesos.watch&apos;s median over the past week (volume = sales that week), the day&apos;s last hourly
+        reading. Sales median: the median of that day&apos;s sales (volume = those sales). {gear && "Clean = no upgrade slots used; equipment history uses clean copies."}
       </p>
     </section>
   );

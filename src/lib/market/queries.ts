@@ -3,14 +3,34 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Server } from "@/lib/servers";
 
-export type MarketView = typeof schema.marketState.$inferSelect;
+export type MarketView = typeof schema.marketState.$inferSelect & {
+  /** Listings at the hourly reading closest to 24 hours ago (at least 20h old), if any. */
+  listingsDayAgo: number | null;
+  /** First day of listing-price history (earlier days are sales medians), if any. */
+  listingHistoryFrom: string | null;
+};
 
 /** The market job's latest view of one item on one world, or null if it hasn't been read. */
 export async function getMarketState(itemId: number, server: Server): Promise<MarketView | null> {
-  const row = await db.query.marketState.findFirst({
-    where: and(eq(schema.marketState.itemId, itemId), eq(schema.marketState.server, server)),
-  });
-  return row ?? null;
+  const [row, extra] = await Promise.all([
+    db.query.marketState.findFirst({
+      where: and(eq(schema.marketState.itemId, itemId), eq(schema.marketState.server, server)),
+    }),
+    db.execute<{ listings_day_ago: number | null; listing_from: string | null }>(sql`
+      SELECT
+        (SELECT listings FROM market_reading WHERE item_id = ${itemId} AND server = ${server}
+          AND at <= now() - interval '20 hours' AND at >= now() - interval '30 hours' ORDER BY at DESC LIMIT 1) AS listings_day_ago,
+        (SELECT min(day)::text FROM item_price WHERE item_id = ${itemId} AND server = ${server}
+          AND source = 'mesos.watch:listing') AS listing_from
+    `),
+  ]);
+  if (!row) return null;
+  const e = extra.rows[0];
+  return {
+    ...row,
+    listingsDayAgo: e?.listings_day_ago == null ? null : Number(e.listings_day_ago),
+    listingHistoryFrom: e?.listing_from ?? null,
+  };
 }
 
 /** Stat keys as mesos.watch names them, in display order, with our labels. */
@@ -44,6 +64,7 @@ export function describeRoll(stats: Record<string, number> | null): string {
 /* ───────────── Market detail (see canViewMarketDetail) ───────────── */
 
 export const SOURCE_LABELS: Record<string, string> = {
+  "mesos.watch:listing": "Lowest listing",
   "mesos.watch": "7-day median",
   "mesos.watch:sales": "Sales median",
   manual: "Manual",

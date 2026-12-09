@@ -31,7 +31,7 @@ The code is in `src/lib/prices/`. A provider implements `PriceProvider` (`types.
 | --- | --- |
 | *(unset)* | Manual prices only |
 | `mock` | Fake prices (60K–20M, mostly 60K–200K) that drift every 15 minutes, for testing the cache |
-| `mesos.watch` | Real feed. **Stub:** fill in the TODOs in `mesos-watch.ts`, set `IMPLEMENTED = true`, and add `MESOS_WATCH_API_KEY` |
+| `mesos.watch` | Real feed (needs `MESOS_WATCH_API_KEY`). The market job (`src/lib/market/sync.ts`, called every 15 minutes at `/api/cron/market`) sweeps every item's lowest listing (hourly while history backfill runs, then every 30 minutes), reads every traded item's sales at least daily, and backfills sales history to launch. Item pages refresh their item once it's 15 minutes old. The price is the lowest listing. |
 
 ## Item catalog
 

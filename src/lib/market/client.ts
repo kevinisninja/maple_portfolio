@@ -3,8 +3,10 @@ import type { Server } from "@/lib/servers";
 
 /**
  * Minimal mesos.watch API client (https://mesos.watch/api) with a per-run call
- * budget. Every market call counts toward the account's daily limit (5,000 on
- * Tycoon), shared by all tokens; there is also a 60-a-minute limit per token.
+ * budget. Every market call counts toward the account's daily limit (Tycoon plus
+ * API packs, read from the answer headers), shared by all tokens; there is also a
+ * 60-a-minute limit per token, which the job paces itself under (`minGapMs`) so
+ * on-demand refreshes from item pages still fit beside it.
  */
 const BASE_URL = process.env.MESOS_WATCH_BASE_URL ?? "https://api.mesos.watch";
 
@@ -32,34 +34,55 @@ export class BudgetExhausted extends Error {}
 
 export class MesosWatch {
   calls = 0;
-  /** Market calls the account has left today, from the last answer's headers. */
+  /** Market calls the account has left today, and its daily limit, from the last answer's headers. */
   dailyRemaining: number | null = null;
+  dailyLimit: number | null = null;
   private stopped = false;
+  private lastCallAt = 0;
+  private readonly key = process.env.MESOS_WATCH_API_KEY;
 
   constructor(
     private readonly maxCalls: number,
-    private readonly key = process.env.MESOS_WATCH_API_KEY,
+    /**
+     * minGapMs: pace calls at least this far apart. timeoutMs: per call. deadline: no
+     * calls after this time (ms). waitOn429: wait out a 429 (up to this many seconds
+     * of Retry-After) and retry once, instead of ending the run.
+     */
+    private readonly opts: { minGapMs?: number; timeoutMs?: number; deadline?: number; waitOn429?: number } = {},
   ) {
-    if (!key) throw new Error("MESOS_WATCH_API_KEY is not set");
+    if (!this.key) throw new Error("MESOS_WATCH_API_KEY is not set");
   }
 
+  /** Calls this instance may still make: its budget, and none once past its wall-clock deadline. */
   get left() {
-    return this.stopped ? 0 : this.maxCalls - this.calls;
+    if (this.stopped || (this.opts.deadline != null && Date.now() >= this.opts.deadline)) return 0;
+    return this.maxCalls - this.calls;
   }
 
-  private async get<T>(path: string, params: Record<string, string | number | undefined>): Promise<T> {
+  private async get<T>(path: string, params: Record<string, string | number | undefined>, retried = false): Promise<T> {
     if (this.left <= 0) throw new BudgetExhausted("Run call budget spent");
     const url = new URL(path, BASE_URL);
     for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, String(v));
+    const gap = (this.opts.minGapMs ?? 0) - (Date.now() - this.lastCallAt);
+    if (gap > 0) await new Promise((r) => setTimeout(r, gap));
     this.calls++;
+    this.lastCallAt = Date.now();
     const res = await fetch(url, {
       cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(this.opts.timeoutMs ?? 15_000),
       headers: { Accept: "application/json", Authorization: `Bearer ${this.key}` },
     });
     const daily = res.headers.get("x-ratelimit-daily-remaining");
     if (daily != null && Number.isFinite(Number(daily))) this.dailyRemaining = Number(daily);
+    const limit = res.headers.get("x-ratelimit-daily-limit");
+    if (limit != null && Number.isFinite(Number(limit))) this.dailyLimit = Number(limit);
     if (res.status === 429) {
+      // Over the 60-a-minute limit (e.g. a run starting right after another): wait it out once.
+      const wait = Number(res.headers.get("retry-after") ?? res.headers.get("x-ratelimit-reset"));
+      if (!retried && this.opts.waitOn429 && Number.isFinite(wait) && wait <= this.opts.waitOn429) {
+        await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
+        return this.get<T>(path, params, true);
+      }
       this.stopped = true;
       throw new BudgetExhausted(`mesos.watch 429 (retry after ${res.headers.get("retry-after")}s)`);
     }

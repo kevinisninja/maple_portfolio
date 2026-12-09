@@ -23,10 +23,9 @@ export default async function Home(props: PageProps<"/">) {
     getBigSales(server),
     isAdmin(user) ? getMarketJobStatus() : null,
   ]);
-  // Roll charts for the top two traded equips (two wide columns).
-  const top = equips.slice(0, 2);
-  const chartMap = await getEquipCharts(server, top.map((e) => e.itemId));
-  const equipCharts = top.flatMap((e) => chartMap.get(e.itemId) ?? []);
+  // Roll charts (two wide columns) for the first two listed gear that have sales to chart.
+  const chartMap = await getEquipCharts(server, equips.map((e) => e.itemId));
+  const equipCharts = equips.flatMap((e) => chartMap.get(e.itemId) ?? []).slice(0, 2);
 
   return (
     <div className="space-y-6">

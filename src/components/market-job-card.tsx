@@ -32,8 +32,12 @@ export function MarketJobCard({ runs, worlds, now }: { runs: RunRecord[]; worlds
 
       {last && (
         <dl className="grid gap-3 text-sm sm:grid-cols-5">
-          <Stat label="API calls left today" value={last.dailyRemaining?.toLocaleString() ?? "—"} />
-          <Stat label="Last run" value={`${last.calls} calls`} note={`${last.swept} readings · ${last.salesRead} reads · ${last.backfillPages} history pages`} />
+          <Stat
+            label="API calls left today"
+            value={last.dailyRemaining?.toLocaleString() ?? "—"}
+            note={last.dailyLimit ? `of ${last.dailyLimit.toLocaleString()} a day` : undefined}
+          />
+          <Stat label="Last run" value={`${last.calls} calls`} note={`${last.swept} readings · ${last.salesRead} reads (${last.readPages ?? last.salesRead} pages) · ${last.backfillPages} history pages`} />
           <Stat label={`Last ${day.length} runs`} value={`${totals.calls} calls`} note={`${totals.reads} reads · ${totals.pages} history pages`} />
           <Stat
             label="Skipped / rate-limited"
@@ -82,7 +86,7 @@ export function MarketJobCard({ runs, worlds, now }: { runs: RunRecord[]; worlds
       </table>
       <p className="text-xs text-[var(--muted)]">
         Recent runs are kept for the last {runs.length} run{runs.length === 1 ? "" : "s"}. &quot;History done&quot; = items whose
-        sales history has been pulled as far back as it goes (or its cap); &quot;history from&quot; = earliest stored price day.
+        sales history has been pulled back to launch (Oct 6) or as far as it goes; &quot;history from&quot; = earliest stored price day.
       </p>
     </section>
   );

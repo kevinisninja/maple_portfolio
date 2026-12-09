@@ -18,6 +18,9 @@ export type MoverRow = {
   /** Percent change over ~24h; null without a reading that old. */
   change: number | null;
   sales7d: number;
+  /** Listings now and at the reading ~24h ago (supply: a drop means sold or pulled). */
+  listings: number | null;
+  listingsPrev: number | null;
   updatedAt: number | null;
 };
 
@@ -38,15 +41,17 @@ function rows(r: Record<string, unknown>[]): MoverRow[] {
       prev,
       change: prev ? ((price - prev) / prev) * 100 : null,
       sales7d: Number(x.sales_7d ?? 0),
+      listings: x.listings == null ? null : Number(x.listings),
+      listingsPrev: x.listings_prev == null ? null : Number(x.listings_prev),
       updatedAt: x.updated_at == null ? null : Number(x.updated_at),
     };
   });
 }
 
-/** The reading closest to 24h ago, but at least 20h old. */
+/** The reading closest to 24h ago, but at least 20h old: its price and listing count. */
 const dayAgo = (server: Server) => sql`
-  SELECT DISTINCT ON (item_id) item_id, price FROM market_reading
-  WHERE server = ${server} AND price IS NOT NULL
+  SELECT DISTINCT ON (item_id) item_id, price, listings FROM market_reading
+  WHERE server = ${server}
     AND at <= now() - interval '20 hours' AND at >= now() - interval '30 hours'
   ORDER BY item_id, at DESC
 `;
@@ -56,7 +61,7 @@ export async function getMovers(server: Server, limit = 8): Promise<{ gainers: M
   const res = await db.execute<Record<string, unknown>>(sql`
     WITH ago AS (${dayAgo(server)})
     SELECT i.id AS item_id, i.name, i.icon_url, i.category, m.current_price::float8 AS price, a.price::float8 AS prev,
-      m.sales_7d, (extract(epoch FROM m.reading_at) * 1000)::float8 AS updated_at
+      m.sales_7d, m.listings, a.listings AS listings_prev, (extract(epoch FROM m.reading_at) * 1000)::float8 AS updated_at
     FROM market_state m
     JOIN ago a ON a.item_id = m.item_id
     JOIN item i ON i.id = m.item_id
@@ -72,18 +77,18 @@ export async function getMovers(server: Server, limit = 8): Promise<{ gainers: M
   };
 }
 
-/** The most traded equipment scrolls this week, with their current price and 24h change. */
+/** The most listed equipment scrolls, with their current price, 24h change and listings change. */
 export async function getScrollMarket(server: Server, limit = 10): Promise<MoverRow[]> {
   const res = await db.execute<Record<string, unknown>>(sql`
     WITH ago AS (${dayAgo(server)})
     SELECT i.id AS item_id, i.name, i.icon_url, i.category, m.current_price::float8 AS price, a.price::float8 AS prev,
-      m.sales_7d, (extract(epoch FROM m.reading_at) * 1000)::float8 AS updated_at
+      m.sales_7d, m.listings, a.listings AS listings_prev, (extract(epoch FROM m.reading_at) * 1000)::float8 AS updated_at
     FROM market_state m
     JOIN item i ON i.id = m.item_id
     LEFT JOIN ago a ON a.item_id = m.item_id
     WHERE m.server = ${server} AND m.current_price IS NOT NULL AND i.feed_status = 'active' AND NOT i.hidden
       AND i.category = 'Equipment Scroll'
-    ORDER BY m.sales_7d DESC NULLS LAST, i.name
+    ORDER BY m.listings DESC NULLS LAST, i.name
     LIMIT ${limit}
   `);
   return rows(res.rows);
@@ -138,22 +143,30 @@ export type EquipRow = {
   name: string;
   iconUrl: string | null;
   category: string | null;
-  sales7d: number;
+  /** The site's price: the lowest listing of any copy. */
+  price: number | null;
+  /** Median of recent clean-copy sales (no slots used), from sales reads. */
   clean: number | null;
-  scrolled: number | null;
-  /** When the sales behind clean/scrolled were last read (ms). */
+  listings: number | null;
+  listingsPrev: number | null;
   readAt: number | null;
 };
 
-/** The most traded equipment (with upgrade slots) this week, with recent clean and scrolled sale medians. */
+/** Top-level gear on the front page (the highest requirement in the game right now). */
+export const TOP_GEAR_LEVEL = 50;
+
+/** Level-TOP_GEAR_LEVEL equipment with upgrade slots, most listed first: lowest listing, clean median, listings vs. 24h ago. */
 export async function getEquipMarket(server: Server, limit = 10): Promise<EquipRow[]> {
   const res = await db.execute<Record<string, unknown>>(sql`
-    SELECT i.id AS item_id, i.name, i.icon_url, i.category, m.sales_7d, m.recent_price::float8 AS clean,
-      m.recent_scrolled::float8 AS scrolled, (extract(epoch FROM m.last_sync_at) * 1000)::float8 AS read_at
+    WITH ago AS (${dayAgo(server)})
+    SELECT i.id AS item_id, i.name, i.icon_url, i.category, m.current_price::float8 AS price, m.recent_price::float8 AS clean,
+      m.listings, a.listings AS listings_prev, (extract(epoch FROM m.reading_at) * 1000)::float8 AS read_at
     FROM market_state m JOIN item i ON i.id = m.item_id
+    LEFT JOIN ago a ON a.item_id = m.item_id
     WHERE m.server = ${server} AND i.feed_status = 'active' AND NOT i.hidden AND i.tab = 'equip'
-      AND coalesce((i.stats ->> 'tuc')::int, 0) > 0 AND (m.recent_price IS NOT NULL OR m.recent_scrolled IS NOT NULL)
-    ORDER BY m.sales_7d DESC NULLS LAST, i.name
+      AND coalesce((i.stats ->> 'tuc')::int, 0) > 0 AND (i.stats ->> 'reqLevel')::int = ${TOP_GEAR_LEVEL}
+      AND m.current_price IS NOT NULL
+    ORDER BY m.listings DESC NULLS LAST, i.name
     LIMIT ${limit}
   `);
   return res.rows.map((r) => ({
@@ -161,9 +174,10 @@ export async function getEquipMarket(server: Server, limit = 10): Promise<EquipR
     name: String(r.name),
     iconUrl: (r.icon_url as string | null) ?? null,
     category: (r.category as string | null) ?? null,
-    sales7d: Number(r.sales_7d ?? 0),
+    price: r.price == null ? null : Number(r.price),
     clean: r.clean == null ? null : Number(r.clean),
-    scrolled: r.scrolled == null ? null : Number(r.scrolled),
+    listings: r.listings == null ? null : Number(r.listings),
+    listingsPrev: r.listings_prev == null ? null : Number(r.listings_prev),
     readAt: r.read_at == null ? null : Number(r.read_at),
   }));
 }

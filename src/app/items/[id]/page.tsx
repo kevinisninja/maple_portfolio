@@ -21,6 +21,8 @@ import { canViewMarketDetail } from "@/lib/access";
 import { PriceDataTable, RollSearch } from "@/components/market-detail";
 import { EquipPriceChart } from "@/components/equip-price-chart";
 import { CHART_DAYS, getEquipCharts } from "@/lib/market/roll-chart";
+import { refreshIfStale } from "@/lib/market/sync";
+import { ListingsNote } from "@/components/market-widgets";
 
 async function loadItem(idParam: string) {
   const id = Number(idParam);
@@ -41,6 +43,13 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
   const { server, user } = await resolveServer(serverParam);
   const admin = isAdmin(user);
   if (it.hidden && !admin) notFound();
+
+  // A viewed item is at most 15 minutes stale: re-sweep it first if it's older (one call).
+  try {
+    await refreshIfStale(it.id, server);
+  } catch (err) {
+    console.warn("[market] on-demand refresh failed", err);
+  }
 
   const today = todayUtc();
   const [prices, histories, held, holderCount, market] = await Promise.all([
@@ -112,6 +121,11 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
               emptyText="Price history appears here after a second day of prices."
             />
             <Updated at={current.updatedAt} prefix="Price updated " className="block" />
+            {market?.listingHistoryFrom && history.some((p) => p.day < market.listingHistoryFrom!) && (
+              <p className="text-xs text-[var(--muted)]">
+                Price = lowest listing from {market.listingHistoryFrom}; earlier days are median sale prices.
+              </p>
+            )}
           </div>
         ) : (
           <div className="card text-sm text-[var(--muted)]">No price on {SERVER_LABELS[server]} yet.</div>
@@ -245,14 +259,14 @@ function span(seconds: number | null): string {
 
 /** How the price was found, plus the live listing view and (equipment) prices by roll. */
 function MarketSection({ market, gear }: { market: MarketView; gear: boolean }) {
-  const cells: { label: string; value: number | null; note?: string }[] = [
+  const cells: { label: string; value: number | null; note?: string; listings?: boolean }[] = [
     {
       label: gear ? "Recent sales · clean" : "Recent sales",
       value: market.recentPrice,
       note: market.recentSales ? `median of ${market.recentSales} sale${market.recentSales === 1 ? "" : "s"} over ${span(market.recentSpanS)}` : undefined,
     },
     ...(gear ? [{ label: "Recent sales · scrolled", value: market.recentScrolled, note: "slots used" }] : []),
-    { label: "Lowest listing", value: market.lowest, note: market.listings != null ? `${market.listings} listed now` : undefined },
+    { label: "Lowest listing", value: market.lowest, listings: true },
     ...(!gear ? [{ label: "7-day median", value: market.median7d, note: market.sales7d != null ? `${market.sales7d.toLocaleString()} sales` : undefined }] : []),
   ];
   const rolls = market.rolls ?? [];
@@ -271,7 +285,13 @@ function MarketSection({ market, gear }: { market: MarketView; gear: boolean }) 
             <dd className="text-lg font-semibold tabular-nums" title={c.value != null ? fullMesos(c.value) : undefined}>
               {c.value != null ? mesos(c.value) : <span className="text-[var(--muted)]">—</span>}
             </dd>
-            {c.note && <dd className="text-xs text-[var(--muted)]">{c.note}</dd>}
+            {c.listings ? (
+              <dd className="text-xs text-[var(--muted)]">
+                <ListingsNote now={market.listings} prev={market.listingsDayAgo} />
+              </dd>
+            ) : (
+              c.note && <dd className="text-xs text-[var(--muted)]">{c.note}</dd>
+            )}
           </div>
         ))}
       </dl>

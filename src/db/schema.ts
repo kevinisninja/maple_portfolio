@@ -297,6 +297,8 @@ export const marketState = pgTable(
     /** Sales read: last time, and when it's due again (sooner for busier items). */
     lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
     nextDueAt: timestamp("next_due_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The newest sale stored from reads: the next read pages back to here, so reads never overlap. */
+    newestSaleAt: timestamp("newest_sale_at", { withTimezone: true }),
     /** Median of the most recent sales (clean copies for equipment). */
     recentPrice: bigint("recent_price", { mode: "number" }),
     recentScrolled: bigint("recent_scrolled", { mode: "number" }),
