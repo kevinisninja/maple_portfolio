@@ -1,0 +1,34 @@
+[
+  {
+    "id": 2100010,
+    "tab": "use",
+    "category": "Consume",
+    "subcategory": "0210",
+    "group": "0210",
+    "name": "Black Sack: Mano",
+    "desc": "Use to summon Mano.",
+    "icon": "use/icons/2100010.png",
+    "source": "mesos.watch (Dec 9, 2026)",
+    "data": {
+      "info": {
+        "slotMax": 100
+      }
+    }
+  },
+  {
+    "id": 2100011,
+    "tab": "use",
+    "category": "Consume",
+    "subcategory": "0210",
+    "group": "0210",
+    "name": "Black Sack: Stumpy",
+    "desc": "Use to summon Stumpy.",
+    "icon": "use/icons/2100011.png",
+    "source": "mesos.watch (Dec 9, 2026)",
+    "data": {
+      "info": {
+        "slotMax": 100
+      }
+    }
+  }
+]

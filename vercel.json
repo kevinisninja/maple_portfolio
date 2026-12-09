@@ -1,7 +1,4 @@
 {
   "framework": "nextjs",
-  "crons": [{ "path": "/api/cron/snapshot", "schedule": "5 0 * * *" }],
-  "schedules": {
-    "market-sync": { "schedule": "*/15 * * * *", "path": "/api/cron/market", "requestMethod": "GET" }
-  }
+  "crons": [{ "path": "/api/cron/snapshot", "schedule": "5 0 * * *" }]
 }

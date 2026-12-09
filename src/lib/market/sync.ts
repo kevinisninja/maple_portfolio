@@ -9,7 +9,7 @@ import { refreshSnapshots } from "@/lib/portfolio";
 import { BudgetExhausted, MesosWatch, type Sale } from "./client";
 
 /**
- * The market job (runs every 15 minutes, see vercel.json). Each run spends at
+ * The market job (every 15 minutes, .github/workflows/market-sync.yml). Each run spends at
  * most RUN_MAX_CALLS mesos.watch calls, in this order:
  *
  * 1. Hourly sweep: every active item's lowest listing and 7-day median, 60 items

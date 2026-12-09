@@ -142,7 +142,9 @@ for (const crate of crates) {
 }
 if (resolved) fs.writeFileSync(cratesPath, formatCrates(crates));
 // Cash items normally have no player market, but crates and crate rewards are traded.
-const crateIds = new Set(crates.flatMap((c) => [c.gameId, ...c.items.map((i) => i.gameId)]).filter((id) => id != null));
+const crateIds = new Set(
+  crates.flatMap((c) => [c.gameId, ...c.items.flatMap((i) => [i.gameId, ...(i.altGameIds ?? [])])]).filter((id) => id != null),
+);
 const marketIds = new Set(
   fs.existsSync(marketItemsPath) ? JSON.parse(fs.readFileSync(marketItemsPath, "utf8")).map((m) => m.id) : [],
 );

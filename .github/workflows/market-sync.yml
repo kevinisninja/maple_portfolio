@@ -1,0 +1,28 @@
+# Runs the market job (src/lib/market/sync.ts) every 15 minutes. Vercel Hobby cron
+# jobs only run daily, so GitHub's scheduler calls the protected route instead.
+# Needs repository secrets SITE_URL (e.g. https://your-site.vercel.app) and
+# CRON_SECRET (same value as in Vercel). GitHub may start runs a few minutes late.
+name: market-sync
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: market-sync
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Run one market job
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail-with-body -sS --max-time 300 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "${SITE_URL%/}/api/cron/market"

@@ -4,8 +4,9 @@ export const maxDuration = 300;
 
 /**
  * The market job: hourly price sweep, sales reads and history backfill from
- * mesos.watch (see src/lib/market/sync.ts). Vercel Schedules calls it every 15
- * minutes (vercel.json); each run is capped, and overlapping runs are skipped.
+ * mesos.watch (see src/lib/market/sync.ts). A GitHub Actions schedule calls it every
+ * 15 minutes (.github/workflows/market-sync.yml); each run is capped, and overlapping
+ * runs are skipped.
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;

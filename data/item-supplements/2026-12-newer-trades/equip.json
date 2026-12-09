@@ -1,0 +1,89 @@
+[
+  {
+    "id": 1302020,
+    "tab": "equip",
+    "category": "Weapon",
+    "subcategory": "One-Handed Sword",
+    "name": "Bamboo Sword",
+    "desc": null,
+    "icon": "equip/icons/1302020.png",
+    "source": "mesos.watch (Dec 9, 2026)",
+    "data": {
+      "info": {
+        "tuc": 7,
+        "cash": 0,
+        "incWAT": 62,
+        "incACC": 1
+      }
+    }
+  },
+  {
+    "id": 1302021,
+    "tab": "equip",
+    "category": "Weapon",
+    "subcategory": "One-Handed Sword",
+    "name": "Newspaper Sword",
+    "desc": null,
+    "icon": "equip/icons/1302021.png",
+    "source": "mesos.watch (Dec 9, 2026)",
+    "data": {
+      "info": {
+        "tuc": 7,
+        "cash": 0,
+        "incWAT": 47
+      }
+    }
+  },
+  {
+    "id": 1312011,
+    "tab": "equip",
+    "category": "Weapon",
+    "subcategory": "One-Handed Axe",
+    "name": "Green Paint Brush",
+    "desc": null,
+    "icon": "equip/icons/1312011.png",
+    "source": "mesos.watch (Dec 9, 2026)",
+    "data": {
+      "info": {
+        "tuc": 7,
+        "cash": 0,
+        "incWAT": 64
+      }
+    }
+  },
+  {
+    "id": 1432009,
+    "tab": "equip",
+    "category": "Weapon",
+    "subcategory": "Spear",
+    "name": "Bamboo Spear",
+    "desc": null,
+    "icon": "equip/icons/1432009.png",
+    "source": "mesos.watch (Dec 9, 2026)",
+    "data": {
+      "info": {
+        "tuc": 7,
+        "cash": 0,
+        "incWAT": 67,
+        "incACC": 1
+      }
+    }
+  },
+  {
+    "id": 1452013,
+    "tab": "equip",
+    "category": "Weapon",
+    "subcategory": "Bow",
+    "name": "Magical Destruction Bow",
+    "desc": null,
+    "icon": "equip/icons/1452013.png",
+    "source": "mesos.watch (Dec 9, 2026)",
+    "data": {
+      "info": {
+        "tuc": 7,
+        "cash": 0,
+        "incWAT": 65
+      }
+    }
+  }
+]
