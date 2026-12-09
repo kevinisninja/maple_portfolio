@@ -6,7 +6,7 @@ import { SERVERS, type Server } from "@/lib/servers";
 import { todayUtc } from "@/lib/dates";
 import { crateGameIds, getCrateIndices, getTopIndex } from "@/lib/crates";
 import { refreshSnapshots } from "@/lib/portfolio";
-import { BudgetExhausted, MesosWatch, type Sale } from "./client";
+import { BudgetExhausted, MesosWatch, type PricesItem, type Sale } from "./client";
 
 /**
  * The market job (every 15 minutes, .github/workflows/market-sync.yml). Each run spends at
@@ -73,7 +73,7 @@ export async function runMarketSync({ maxCalls = RUN_MAX_CALLS } = {}): Promise<
     const priced = new Set<Server>();
     try {
       for (const server of SERVERS) {
-        const r = await sweep(mw, server);
+        const r = await sweep(mw, server, result.errors);
         result.swept += r.swept;
         result.activated += r.activated;
         if (r.swept) priced.add(server);
@@ -151,7 +151,7 @@ async function budgetPlan() {
 
 /* ───────────── 1–2. Hourly sweep and paused recheck ───────────── */
 
-async function sweep(mw: MesosWatch, server: Server) {
+async function sweep(mw: MesosWatch, server: Server, errors: string[]) {
   let swept = 0;
   let activated = 0;
   while (mw.left > 0) {
@@ -165,7 +165,7 @@ async function sweep(mw: MesosWatch, server: Server) {
     `);
     if (!due.rows.length) break;
     const byGameId = new Map(due.rows.map((r) => [Number(r.game_id), r]));
-    const answer = await mw.prices(server, [...byGameId.keys()]);
+    const answer = await pricesIsolatingFailures(mw, server, [...byGameId.keys()], errors);
     const rows = answer.flatMap((a) => {
       const r = byGameId.get(a.item_id);
       if (!r) return [];
@@ -173,7 +173,8 @@ async function sweep(mw: MesosWatch, server: Server) {
       const median7d = a.typical == null ? null : Math.round(a.typical);
       return [{ item_id: Number(r.item_id), status: r.feed_status, lowest, median7d, sales7d: a.sales ?? 0, listings: a.listings ?? 0 }];
     });
-    // Items the API didn't answer for still count as read, so the sweep moves on.
+    // Items the API didn't answer for (or errored on) still count as read, so the sweep
+    // moves on; they're tried again next hour.
     const answered = new Set(rows.map((r) => r.item_id));
     const unanswered = due.rows.filter((r) => !answered.has(Number(r.item_id))).map((r) => Number(r.item_id));
     await writeReadings(server, rows, unanswered);
@@ -188,6 +189,27 @@ async function sweep(mw: MesosWatch, server: Server) {
     await db.execute(sql`DELETE FROM market_reading WHERE at < now() - ${`${READING_RETENTION_DAYS} days`}::interval`);
   }
   return { swept, activated };
+}
+
+/**
+ * The bulk prices call, but a failing batch (mesos.watch answers 500 for some item
+ * IDs) is split in halves until the bad IDs are isolated, so one bad item can't stall
+ * the sweep. Budget exhaustion still ends the run.
+ */
+async function pricesIsolatingFailures(mw: MesosWatch, server: Server, ids: number[], errors: string[]): Promise<PricesItem[]> {
+  try {
+    return await mw.prices(server, ids);
+  } catch (err) {
+    if (err instanceof BudgetExhausted) throw err;
+    if (ids.length === 1) {
+      errors.push(`prices ${server} ${ids[0]}: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+    const mid = Math.ceil(ids.length / 2);
+    const left = await pricesIsolatingFailures(mw, server, ids.slice(0, mid), errors);
+    const right = mw.left > 0 ? await pricesIsolatingFailures(mw, server, ids.slice(mid), errors) : [];
+    return [...left, ...right];
+  }
 }
 
 type ReadingRow = { item_id: number; status: string; lowest: number | null; median7d: number | null; sales7d: number; listings: number };
