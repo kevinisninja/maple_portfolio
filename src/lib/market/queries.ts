@@ -113,7 +113,7 @@ export type RollDay = { day: string; sales: number; median: number; low: number;
 export type RollMatch = { stats: Record<string, number>; grade: string; sales: number; median: number; lastDay: string };
 
 /** Weighted median of per-group medians (weights = sales): a close stand-in for the median of the combined sales. */
-function weightedMedian(groups: { median: number; sales: number }[]): number {
+export function weightedMedian(groups: { median: number; sales: number }[]): number {
   const sorted = [...groups].sort((a, b) => a.median - b.median);
   const total = sorted.reduce((s, g) => s + g.sales, 0);
   let acc = 0;

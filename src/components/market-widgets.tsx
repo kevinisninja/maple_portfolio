@@ -2,6 +2,8 @@ import Link from "next/link";
 import { fullMesos, mesos } from "@/lib/format";
 import type { BigSaleRow, EquipRow, MoverRow } from "@/lib/market/movers";
 import { describeRoll } from "@/lib/market/queries";
+import type { EquipChart } from "@/lib/market/roll-chart";
+import { EquipPriceChart } from "./equip-price-chart";
 import { Change } from "./change";
 import { ItemIcon } from "./item-icon";
 import { Updated } from "./updated";
@@ -134,7 +136,8 @@ export function BigSalesWidget({ rows, qs }: { rows: BigSaleRow[]; qs: string })
   );
 }
 
-export function EquipMarketWidget({ rows, qs }: { rows: EquipRow[]; qs: string }) {
+export function EquipMarketWidget({ rows, qs, charts }: { rows: EquipRow[]; qs: string; charts: EquipChart[] }) {
+  const names = new Map(rows.map((r) => [r.itemId, r.name]));
   return (
     <section className="card">
       <div className="mb-1 flex items-baseline justify-between">
@@ -182,6 +185,19 @@ export function EquipMarketWidget({ rows, qs }: { rows: EquipRow[]; qs: string }
       <p className="mt-1 text-xs text-[var(--muted)]">
         Most traded equipment this week. Clean = no upgrade slots used; both are medians of recent sales.
       </p>
+      {charts.length > 0 && (
+        <div className="mt-4 space-y-4 border-t border-[var(--border)] pt-3">
+          <h3 className="text-sm font-semibold">Price by roll · last 30 days</h3>
+          {charts.map((c) => (
+            <div key={c.itemId}>
+              <Link href={`/items/${c.itemId}${qs}`} className="mb-1 block truncate text-sm font-medium hover:underline">
+                {names.get(c.itemId)}
+              </Link>
+              <EquipPriceChart data={c} size="sm" />
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

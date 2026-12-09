@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { SignInButton } from "@/components/sign-in-button";
 import { NxSummary } from "@/components/nx-summary";
 import { BigSalesWidget, EquipMarketWidget, MoversWidget, ScrollMarketWidget } from "@/components/market-widgets";
 import { ServerTabs } from "@/components/server-tabs";
 import { getBigSales, getEquipMarket, getMovers, getScrollMarket } from "@/lib/market/movers";
+import { getEquipCharts } from "@/lib/market/roll-chart";
 import { resolveServer } from "@/lib/viewer";
 import { SERVER_LABELS } from "@/lib/servers";
 import { isAdmin } from "@/lib/auth";
@@ -23,6 +23,10 @@ export default async function Home(props: PageProps<"/">) {
     getBigSales(server),
     isAdmin(user) ? getMarketJobStatus() : null,
   ]);
+  // Roll charts for the top few traded equips.
+  const top = equips.slice(0, 3);
+  const chartMap = await getEquipCharts(server, top.map((e) => e.itemId));
+  const equipCharts = top.flatMap((e) => chartMap.get(e.itemId) ?? []);
 
   return (
     <div className="space-y-6">
@@ -35,12 +39,11 @@ export default async function Home(props: PageProps<"/">) {
         </div>
         <div className="flex items-center gap-3">
           <ServerTabs server={server} base="/" />
-          {user ? (
+          {/* Signed out, the nav already has the sign-in button. */}
+          {user && (
             <Link href="/dashboard" className="btn-primary px-4 py-2">
               My portfolio
             </Link>
-          ) : (
-            <SignInButton />
           )}
         </div>
       </section>
@@ -51,7 +54,7 @@ export default async function Home(props: PageProps<"/">) {
       <BigSalesWidget rows={bigSales} qs={qs} />
       <div className="grid gap-4 lg:grid-cols-2">
         <ScrollMarketWidget rows={scrolls} qs={qs} />
-        <EquipMarketWidget rows={equips} qs={qs} />
+        <EquipMarketWidget rows={equips} qs={qs} charts={equipCharts} />
       </div>
 
       <p className="text-center text-sm">

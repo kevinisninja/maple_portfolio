@@ -19,6 +19,8 @@ import { restoreItem } from "@/app/actions";
 import { describeRoll, getMarketState, getPriceData, parseRollFilter, searchRolls, type MarketView } from "@/lib/market/queries";
 import { canViewMarketDetail } from "@/lib/access";
 import { PriceDataTable, RollSearch } from "@/components/market-detail";
+import { EquipPriceChart } from "@/components/equip-price-chart";
+import { CHART_DAYS, getEquipCharts } from "@/lib/market/roll-chart";
 
 async function loadItem(idParam: string) {
   const id = Number(idParam);
@@ -55,6 +57,7 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
   const detail = canViewMarketDetail(user);
   const rollFilter = parseRollFilter(sp);
   const searched = Object.keys(rollFilter.min).length + Object.keys(rollFilter.max).length > 0;
+  const rollChart = isGearWithSlots ? (await getEquipCharts(server, [it.id])).get(it.id) : undefined;
   const [priceData, rolls] = detail
     ? await Promise.all([
         getPriceData(it.id, server),
@@ -115,6 +118,18 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
         )}
 
         {market && <MarketSection market={market} gear={isGearWithSlots} />}
+
+        {rollChart && (
+          <section className="space-y-2">
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-semibold">Price by roll</h2>
+              <span className="text-xs text-[var(--muted)]">median sale price · last {CHART_DAYS} days</span>
+            </div>
+            <div className="card p-4">
+              <EquipPriceChart data={rollChart} />
+            </div>
+          </section>
+        )}
 
         {priceData && <PriceDataTable rows={priceData} gear={isGearWithSlots} />}
 
