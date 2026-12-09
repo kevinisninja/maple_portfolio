@@ -58,6 +58,19 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
     !stampCrate && onSale && crate.gameId != null ? marketPriceOf(server, crate.gameId) : null,
   ]);
   const stampCost = nxMarket?.stampCost(crate.price.single) ?? null;
+  // What opening costs in mesos: 1 crate (Aurora: its stamps), and the bundle for a crate on sale.
+  const costs: CostRow[] = stampCrate
+    ? stampCost != null
+      ? [{ qty: 1, cost: stampCost, note: `${crate.price.single} stamps = ${crate.price.single} cheapest crate rewards` }]
+      : []
+    : ownPrice
+      ? [
+          { qty: 1, cost: ownPrice.price, note: "lowest listing" },
+          ...(crate.price.bundle
+            ? [{ qty: crate.price.bundle.qty, cost: ownPrice.price * crate.price.bundle.qty, note: `${crate.price.bundle.qty} × lowest listing` }]
+            : []),
+        ]
+      : [];
   const sorted = rows
     .map((r, i) => ({ r, i }))
     .sort((a, b) => {
@@ -106,14 +119,18 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
               now={asOf}
               title={`Index value · ${SERVER_LABELS[server]}`}
             />
-            <Stat label="Expected payout per crate" hint="Σ drop rate × value · change over 24h">
-              <span title={fullMesos(now.expected)}>{mesos(now.expected)}</span>
-              {dayAgo?.expected != null && (
-                <span className="ml-2 text-sm font-normal">
-                  <Change cur={now.expected} prev={dayAgo.expected} showAbs={false} />
-                </span>
-              )}
-            </Stat>
+            {costs.length ? (
+              <PayoutVsCost expected={now.expected} dayAgo={dayAgo?.expected ?? null} costs={costs} />
+            ) : (
+              <Stat label="Expected payout per crate" hint="Σ drop rate × value · change over 24h">
+                <span title={fullMesos(now.expected)}>{mesos(now.expected)}</span>
+                {dayAgo?.expected != null && (
+                  <span className="ml-2 text-sm font-normal">
+                    <Change cur={now.expected} prev={dayAgo.expected} showAbs={false} />
+                  </span>
+                )}
+              </Stat>
+            )}
             <PriceDistribution buckets={priceDistribution(rows)} showRate />
           </>
         ) : (
@@ -264,6 +281,60 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
     <div className="flex justify-between gap-4 py-1.5">
       <dt className="text-[var(--muted)]">{label}</dt>
       <dd className="text-right tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+type CostRow = { qty: number; cost: number; note: string };
+
+/** Expected payout next to what opening costs in mesos, per crate and per bundle. */
+function PayoutVsCost({ expected, dayAgo, costs }: { expected: number; dayAgo: number | null; costs: CostRow[] }) {
+  return (
+    <div className="card p-4">
+      <div className="mb-2 flex items-baseline justify-between">
+        <div className="label">Expected payout vs. cost</div>
+        {dayAgo != null && (
+          <span className="text-xs">
+            payout <Change cur={expected} prev={dayAgo} showAbs={false} /> 24h
+          </span>
+        )}
+      </div>
+      <table className="w-full text-sm">
+        <thead className="text-left text-xs text-[var(--muted)]">
+          <tr>
+            <th className="py-1 font-normal">Crates</th>
+            <th className="py-1 text-right font-normal">Expected payout</th>
+            <th className="py-1 text-right font-normal">Expected cost</th>
+            <th className="py-1 text-right font-normal">Payout − cost</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[var(--border)] tabular-nums">
+          {costs.map((c) => {
+            const payout = expected * c.qty;
+            const net = payout - c.cost;
+            return (
+              <tr key={c.qty}>
+                <td className="py-1.5">{c.qty}</td>
+                <td className="py-1.5 text-right text-lg font-semibold" title={fullMesos(payout)}>
+                  {mesos(payout)}
+                </td>
+                <td className="py-1.5 text-right" title={`${fullMesos(c.cost)} · ${c.note}`}>
+                  {mesos(c.cost)}
+                </td>
+                <td className={`py-1.5 text-right font-medium ${net >= 0 ? "text-[var(--up)]" : "text-[var(--down)]"}`}>
+                  {net >= 0 ? "+" : "−"}
+                  {mesos(Math.abs(net))}
+                  <span className="ml-1 text-xs font-normal">({((net / c.cost) * 100).toFixed(1)}%)</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="mt-1 text-xs text-[var(--muted)]">
+        Payout = Σ drop rate × value per crate. Cost = {costs[0].note}
+        {costs[1] && `; bundle = ${costs[1].note}`}. Items without a price count as zero in the payout.
+      </p>
     </div>
   );
 }
