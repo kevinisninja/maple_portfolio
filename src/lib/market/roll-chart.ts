@@ -10,10 +10,13 @@ import { weightedMedian } from "./queries";
  * Clean copies (no slots used) differ only in their random stat roll, so the
  * clean chart buckets them by how far the item's key stat rolled from its base
  * (−5 … +5). Scrolled copies are grouped by slots left, each with its own chart
- * of the key stat's actual value.
+ * of the key stat relative to base (e.g. ATT 41 on a base-29 item is +12).
  */
 export const CHART_DAYS = 30;
 const CLEAN_RANGE = 5;
+/** "+12", "0", "−2": a value relative to the item's base. */
+const delta = (d: number) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : "0");
+
 /** Scrolled values beyond this many distinct bars are grouped into ranges. */
 const MAX_SCROLLED_BARS = 14;
 
@@ -84,7 +87,7 @@ function build(itemId: number, base: Record<string, number>, rows: Row[]): Equip
       const values = [...new Set(group.map((r) => valueOf(r.stats, stat.key)))].sort((a, b) => a - b);
       let bars: RollBar[];
       if (values.length <= MAX_SCROLLED_BARS) {
-        bars = values.map((v) => bar(String(v), group.filter((r) => valueOf(r.stats, stat.key) === v)));
+        bars = values.map((v) => bar(delta(v - stat.base), group.filter((r) => valueOf(r.stats, stat.key) === v)));
       } else {
         // Too many distinct values: equal-width ranges.
         const lo = values[0];
@@ -92,7 +95,7 @@ function build(itemId: number, base: Record<string, number>, rows: Row[]): Equip
         bars = Array.from({ length: MAX_SCROLLED_BARS }, (_, i) => {
           const a = lo + i * width;
           const b = a + width - 1;
-          return bar(width === 1 ? String(a) : `${a}–${b}`, group.filter((r) => {
+          return bar(width === 1 ? delta(a - stat.base) : `${delta(a - stat.base)}…${delta(b - stat.base)}`, group.filter((r) => {
             const v = valueOf(r.stats, stat.key);
             return v >= a && v <= b;
           }));

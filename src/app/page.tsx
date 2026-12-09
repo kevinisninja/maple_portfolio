@@ -23,8 +23,8 @@ export default async function Home(props: PageProps<"/">) {
     getBigSales(server),
     isAdmin(user) ? getMarketJobStatus() : null,
   ]);
-  // Roll charts for the top few traded equips.
-  const top = equips.slice(0, 3);
+  // Roll charts for the top two traded equips (two wide columns).
+  const top = equips.slice(0, 2);
   const chartMap = await getEquipCharts(server, top.map((e) => e.itemId));
   const equipCharts = top.flatMap((e) => chartMap.get(e.itemId) ?? []);
 

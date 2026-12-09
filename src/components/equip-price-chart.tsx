@@ -37,14 +37,14 @@ function Compact({ data }: { data: EquipChart }) {
       </div>
       {tab === "clean" ? (
         data.cleanSales ? (
-          <Bars bars={data.clean} axis={cleanAxis(data)} height="h-28" />
+          <Bars bars={data.clean} axis={cleanAxis(data)} height="h-36" />
         ) : (
-          <Empty height="h-28">No clean sales in the last 30 days.</Empty>
+          <Empty height="h-36">No clean sales in the last 30 days.</Empty>
         )
       ) : zero ? (
-        <Bars bars={zero.bars} axis={data.stat.label} height="h-28" />
+        <Bars bars={zero.bars} axis={cleanAxis(data)} height="h-36" />
       ) : (
-        <Empty height="h-28">No fully scrolled sales in the last 30 days.</Empty>
+        <Empty height="h-36">No fully scrolled sales in the last 30 days.</Empty>
       )}
     </div>
   );
@@ -94,7 +94,7 @@ function Detailed({ data }: { data: EquipChart }) {
             </div>
             <Bars
               bars={clean ? data.clean : byValue.get(s)!.bars}
-              axis={clean ? cleanAxis(data) : data.stat.label}
+              axis={cleanAxis(data)}
               height="h-48"
             />
           </div>

@@ -279,7 +279,7 @@ export function EquipMarketWidget({
           <h3 className="mb-2 text-sm font-semibold">
             Price by roll · last 30 days
           </h3>
-          <div className="grid gap-6 md:grid-cols-3">
+          <div className="grid gap-6 md:grid-cols-2">
             {charts.map((c) => (
               <div key={c.itemId}>
                 <Link
