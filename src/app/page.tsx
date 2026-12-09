@@ -6,6 +6,9 @@ import { ServerTabs } from "@/components/server-tabs";
 import { getMovers, getScrollMarket } from "@/lib/market/movers";
 import { resolveServer } from "@/lib/viewer";
 import { SERVER_LABELS } from "@/lib/servers";
+import { isAdmin } from "@/lib/auth";
+import { getMarketJobStatus } from "@/lib/market/status";
+import { MarketJobCard } from "@/components/market-job-card";
 
 /** Market overview: NX market, top movers and the scroll market, plus a way into your portfolio. */
 export default async function Home(props: PageProps<"/">) {
@@ -13,7 +16,11 @@ export default async function Home(props: PageProps<"/">) {
   const serverParam = Array.isArray(sp.server) ? sp.server[0] : sp.server;
   const { server, user } = await resolveServer(serverParam);
   const qs = serverParam ? `?server=${serverParam}` : "";
-  const [movers, scrolls] = await Promise.all([getMovers(server), getScrollMarket(server)]);
+  const [movers, scrolls, job] = await Promise.all([
+    getMovers(server),
+    getScrollMarket(server),
+    isAdmin(user) ? getMarketJobStatus() : null,
+  ]);
 
   return (
     <div className="space-y-6">
@@ -36,6 +43,7 @@ export default async function Home(props: PageProps<"/">) {
         </div>
       </section>
 
+      {job && <MarketJobCard runs={job.runs} worlds={job.worlds} now={job.now} />}
       <NxSummary server={server} />
       <MoversWidget gainers={movers.gainers} losers={movers.losers} ready={movers.ready} qs={qs} />
       <ScrollMarketWidget rows={scrolls} qs={qs} />

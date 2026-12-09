@@ -59,6 +59,8 @@ export type SyncResult = {
   salesRead: number;
   backfillPages: number;
   skipped?: string;
+  /** Why the run ended early: its call budget ran out, or mesos.watch's per-minute limit (429). */
+  stopped?: string;
   errors: string[];
 };
 
@@ -72,12 +74,8 @@ export async function runMarketSync({ maxCalls = RUN_MAX_CALLS } = {}): Promise<
     await ensureStateRows();
     const priced = new Set<Server>();
     try {
-      for (const server of SERVERS) {
-        const r = await sweep(mw, server, result.errors);
-        result.swept += r.swept;
-        result.activated += r.activated;
-        if (r.swept) priced.add(server);
-      }
+      // Each step adds to `result` as it goes, so a run cut short still reports what it did.
+      for (const server of SERVERS) await sweep(mw, server, result, priced);
       // Each later call only goes out while today's calls left cover what's still needed
       // after it (checked per call: until the first answer, the count isn't known).
       const plan = await budgetPlan();
@@ -87,12 +85,11 @@ export async function runMarketSync({ maxCalls = RUN_MAX_CALLS } = {}): Promise<
       // history fills in even while reads have a backlog (reads can slip a day).
       const affordable = affords(DAILY_RESERVE + plan.sweepsLeftToday);
       const keep = (await backfillPending()) && affordable() ? Math.min(BACKFILL_SHARE, mw.left) : 0;
-      const r = await readDueSales(mw, affordable, keep, result.errors);
-      result.salesRead += r.read;
-      r.servers.forEach((s) => priced.add(s));
-      result.backfillPages += await backfill(mw, affordable, result.errors);
+      await readDueSales(mw, affordable, keep, result, priced);
+      await backfill(mw, affordable, result);
     } catch (err) {
       if (!(err instanceof BudgetExhausted)) throw err;
+      result.stopped = err.message;
     }
     if (priced.size) await afterPricing([...priced]);
   } catch (err) {
@@ -118,12 +115,25 @@ async function takeLease(): Promise<boolean> {
   return res.rows.length > 0;
 }
 
+/** Recent runs kept in sync_state "market:runs" (newest first), for the admin status card. */
+export const RUNS_KEPT = 24;
+
 async function releaseLease(result: SyncResult) {
+  const run = JSON.stringify({ ...result, at: new Date().toISOString() });
   await db.execute(sql`
     INSERT INTO sync_state (key, value, updated_at) VALUES
       ('market:lease', to_jsonb(now()), now()),
-      ('market:last-run', ${JSON.stringify({ ...result, at: new Date().toISOString() })}::jsonb, now())
+      ('market:last-run', ${run}::jsonb, now())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()
+  `);
+  await db.execute(sql`
+    INSERT INTO sync_state (key, value, updated_at) VALUES ('market:runs', jsonb_build_array(${run}::jsonb), now())
+    ON CONFLICT (key) DO UPDATE SET updated_at = now(), value = (
+      SELECT coalesce(jsonb_agg(r ORDER BY n), '[]'::jsonb) FROM (
+        SELECT r, n FROM jsonb_array_elements(jsonb_build_array(${run}::jsonb) || coalesce(sync_state.value, '[]'::jsonb))
+          WITH ORDINALITY AS t(r, n)
+        ORDER BY n LIMIT ${RUNS_KEPT}
+      ) kept)
   `);
 }
 
@@ -151,9 +161,9 @@ async function budgetPlan() {
 
 /* ───────────── 1–2. Hourly sweep and paused recheck ───────────── */
 
-async function sweep(mw: MesosWatch, server: Server, errors: string[]) {
+async function sweep(mw: MesosWatch, server: Server, result: SyncResult, priced: Set<Server>) {
+  const errors = result.errors;
   let swept = 0;
-  let activated = 0;
   while (mw.left > 0) {
     const due = await db.execute<{ item_id: number; game_id: number; feed_status: string }>(sql`
       SELECT m.item_id, i.game_id, i.feed_status FROM market_state m JOIN item i ON i.id = m.item_id
@@ -181,14 +191,15 @@ async function sweep(mw: MesosWatch, server: Server, errors: string[]) {
     const wake = rows.filter((r) => r.status === "paused" && (r.sales7d > 0 || r.listings > 0)).map((r) => r.item_id);
     if (wake.length) {
       await db.execute(sql`UPDATE item SET feed_status = 'active' WHERE id = ANY(${intArray(wake)})`);
-      activated += wake.length;
+      result.activated += wake.length;
     }
     swept += rows.length;
+    result.swept += rows.length;
+    if (rows.length) priced.add(server);
   }
   if (swept) {
     await db.execute(sql`DELETE FROM market_reading WHERE at < now() - ${`${READING_RETENTION_DAYS} days`}::interval`);
   }
-  return { swept, activated };
 }
 
 /**
@@ -260,9 +271,8 @@ async function writeReadings(server: Server, rows: ReadingRow[], unanswered: num
 
 type SalesTarget = { item_id: number; server: Server; game_id: number; tuc: number; backfill_pages: number };
 
-async function readDueSales(mw: MesosWatch, affordable: () => boolean, keep: number, errors: string[]) {
-  let read = 0;
-  const servers = new Set<Server>();
+async function readDueSales(mw: MesosWatch, affordable: () => boolean, keep: number, result: SyncResult, priced: Set<Server>) {
+  const errors = result.errors;
   // Already read once and no sales this week on this world (per the hourly sweep):
   // nothing new to read, so don't spend a call; look again after the longest interval.
   await db.execute(sql`
@@ -300,8 +310,8 @@ async function readDueSales(mw: MesosWatch, affordable: () => boolean, keep: num
             backfill_oldest_at = ${oldest == null ? null : new Date(oldest * 1000).toISOString()}::timestamptz, backfill_done = ${done}` : sql``}
         WHERE item_id = ${t.item_id} AND server = ${t.server}
       `);
-      read++;
-      servers.add(t.server);
+      result.salesRead++;
+      priced.add(t.server);
     } catch (err) {
       if (err instanceof BudgetExhausted) throw err;
       const msg = err instanceof Error ? err.message : String(err);
@@ -313,7 +323,6 @@ async function readDueSales(mw: MesosWatch, affordable: () => boolean, keep: num
       `);
     }
   }
-  return { read, servers };
 }
 
 function clamp(v: number, lo: number, hi: number) {
@@ -482,9 +491,10 @@ async function backfillPending(): Promise<boolean> {
   return res.rows.length > 0;
 }
 
-async function backfill(mw: MesosWatch, affordable: () => boolean, errors: string[]) {
+async function backfill(mw: MesosWatch, affordable: () => boolean, result: SyncResult) {
+  const errors = result.errors;
   const calls = mw.left;
-  if (calls <= 0 || !affordable()) return 0;
+  if (calls <= 0 || !affordable()) return;
   const crates = crateGameIds();
   const cratesArr = crates.length ? intArray(crates) : sql`ARRAY[]::int[]`;
   // Held items, then crate items, then Zenith (cheap), then NX looks, then other equipment.
@@ -503,7 +513,6 @@ async function backfill(mw: MesosWatch, affordable: () => boolean, errors: strin
     ORDER BY p.held DESC, p.crate DESC, (m.server = 'zenith') DESC, p.nx DESC, (i.tab = 'equip') DESC, m.backfill_pages, m.item_id
     LIMIT ${calls}
   `);
-  let pages = 0;
   for (const t of rows.rows) {
     if (mw.left <= 0 || !affordable()) break;
     try {
@@ -519,13 +528,12 @@ async function backfill(mw: MesosWatch, affordable: () => boolean, errors: strin
           backfill_oldest_at = coalesce(${oldest == null ? null : new Date(oldest * 1000).toISOString()}::timestamptz, backfill_oldest_at)
         WHERE item_id = ${t.item_id} AND server = ${t.server}
       `);
-      pages++;
+      result.backfillPages++;
     } catch (err) {
       if (err instanceof BudgetExhausted) throw err;
       errors.push(`backfill ${t.server} ${t.game_id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  return pages;
 }
 
 /* ───────────── After new prices ───────────── */

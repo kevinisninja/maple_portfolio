@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getHistory, getHoldings, getItemHistories, getOrCreateProfile } from "@/lib/portfolio";
 import { PortfolioView } from "@/components/portfolio-view";
-import { AddHoldingForm, ImportForm, ProfileForm } from "@/components/holding-forms";
+import { ProfileForm } from "@/components/holding-forms";
 import { NxSummary } from "@/components/nx-summary";
 
 export const metadata = { title: "My portfolio · Maple Portfolio" };
@@ -21,6 +20,8 @@ export default async function DashboardPage() {
       </div>
 
       <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
+        {/* Manual adding and bulk import are off for now; holdings will come in another way.
+            The forms (AddHoldingForm, ImportForm in components/holding-forms) are kept for then.
         <section className="card">
           <h2 className="mb-3 font-semibold">Add an item</h2>
           <AddHoldingForm />
@@ -32,6 +33,7 @@ export default async function DashboardPage() {
           <h2 className="mb-3 font-semibold">Bulk import</h2>
           <ImportForm />
         </section>
+        */}
         <section className="card">
           <h2 className="mb-3 font-semibold">Profile</h2>
           <ProfileForm username={profile.username} server={profile.server} />
