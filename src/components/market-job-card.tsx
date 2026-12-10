@@ -25,8 +25,12 @@ export function MarketJobCard({
     (t, r) => ({ calls: t.calls + r.calls, reads: t.reads + r.salesRead, pages: t.pages + r.backfillPages }),
     { calls: 0, reads: 0, pages: 0 },
   );
-  // Backfill pace: history pages a day over the runs kept (up to the last 24h).
-  const spanMs = day.length ? Math.max(15 * 60_000, now - Date.parse(day[day.length - 1].at) + 15 * 60_000) : 0;
+  // Backfill pace: history pages a day over the runs kept (up to the last 24h). The
+  // oldest run's pages count for one run interval before it, measured from the runs
+  // themselves (the cron-job.org schedule can change), 15 minutes if only one is kept.
+  const interval =
+    day.length > 1 ? (Date.parse(day[0].at) - Date.parse(day[day.length - 1].at)) / (day.length - 1) : 15 * 60_000;
+  const spanMs = day.length ? Math.max(interval, now - Date.parse(day[day.length - 1].at) + interval) : 0;
   const pagesPerDay = spanMs ? (totals.pages * 24 * 3600_000) / spanMs : 0;
   // Errors: only the current streak (runs since the last clean one) counts as live,
   // so errors from runs before a fix don't read as a problem for the next 24 hours.
