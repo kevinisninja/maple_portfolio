@@ -28,6 +28,18 @@ export function MarketJobCard({
   // Backfill pace: history pages a day over the runs kept (up to the last 24h).
   const spanMs = day.length ? Math.max(15 * 60_000, now - Date.parse(day[day.length - 1].at) + 15 * 60_000) : 0;
   const pagesPerDay = spanMs ? (totals.pages * 24 * 3600_000) / spanMs : 0;
+  // Errors: only the current streak (runs since the last clean one) counts as live,
+  // so errors from runs before a fix don't read as a problem for the next 24 hours.
+  const cleanAt = runs.findIndex((r) => r.errors.length === 0);
+  const streak = cleanAt === -1 ? runs : runs.slice(0, cleanAt);
+  const liveErrors = streak.reduce((n, r) => n + r.errors.length, 0);
+  const lastErrorRun = runs.find((r) => r.errors.length);
+  const dayErrors = day.reduce((n, r) => n + r.errors.length, 0);
+  const errorNote = liveErrors
+    ? `${streak.length === 1 ? "last run" : `last ${streak.length} runs`}: ${last.errors[0]}`
+    : lastErrorRun
+      ? `last error ${ago(now, Date.parse(lastErrorRun.at))}${dayErrors ? ` · ${dayErrors} in 24h` : ""}: ${lastErrorRun.errors[0]}`
+      : "none";
   return (
     <section className="card space-y-4 border-dashed">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -72,9 +84,9 @@ export function MarketJobCard({
           />
           <Stat
             label="Errors"
-            value={String(day.reduce((n, r) => n + r.errors.length, 0))}
-            note={last.errors[0] ?? day.find((r) => r.errors.length)?.errors[0] ?? "none"}
-            bad={day.some((r) => r.errors.length)}
+            value={String(liveErrors)}
+            note={errorNote}
+            bad={liveErrors > 0}
           />
         </dl>
       )}
@@ -147,6 +159,15 @@ function ProgressBar({ label, p, pagesPerDay, gear = false }: { label: string; p
       </p>
     </div>
   );
+}
+
+/** "just now" / "12 min ago" / "5h ago" / "3d ago", measured from the page's `now`. */
+function ago(now: number, at: number): string {
+  const min = Math.max(0, Math.round((now - at) / 60_000));
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
 }
 
 function Stat({ label, value, note, bad = false }: { label: string; value: string; note?: string; bad?: boolean }) {
