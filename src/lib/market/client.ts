@@ -105,6 +105,11 @@ export class MesosWatch {
 
   /** One page (≤150) of an item's sales, newest first. */
   async sales(server: Server, gameId: number, { days = 7, before }: { days?: number; before?: string | null } = {}) {
-    return this.get<SalesPage>(`/v1/items/${gameId}/sales`, { world: server, days, limit: 150, before: before ?? undefined });
+    const page = await this.get<SalesPage>(`/v1/items/${gameId}/sales`, { world: server, days, limit: 150, before: before ?? undefined });
+    // unit_price is total / quantity, so stack sales can be fractional (9999.67, 0.1);
+    // prices are stored as whole mesos (bigint), which a fraction fails to insert into.
+    // At least 1, so cheap stacks don't read as free.
+    for (const s of page.sales ?? []) s.unit_price = Math.max(1, Math.round(s.unit_price));
+    return page;
   }
 }
