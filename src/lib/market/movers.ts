@@ -48,23 +48,28 @@ function rows(r: Record<string, unknown>[]): MoverRow[] {
   });
 }
 
-/** The reading closest to 24h ago, but at least 20h old: its price and listing count. */
-const dayAgo = (server: Server) => sql`
-  SELECT DISTINCT ON (item_id) item_id, price, listings FROM market_reading
-  WHERE server = ${server}
-    AND at <= now() - interval '20 hours' AND at >= now() - interval '30 hours'
-  ORDER BY item_id, at DESC
-`;
+/**
+ * Lateral subquery `a` (price, listings): the item's reading closest to 24h ago, but
+ * at least 20h old. Looked up per row of `m` (market_state) through market_reading's
+ * primary key (item_id, server, at), so it reads one index entry per item instead of
+ * scanning every server's readings in the window.
+ */
+const dayAgoFor = (m: string) => sql.raw(`LATERAL (
+  SELECT r.price, r.listings FROM market_reading r
+  WHERE r.item_id = ${m}.item_id AND r.server = ${m}.server
+    AND r.at <= now() - interval '20 hours' AND r.at >= now() - interval '30 hours'
+  ORDER BY r.at DESC
+  LIMIT 1
+) a`);
 
 /** Top gainers and losers over ~24 hours among actively traded items. */
 export async function getMovers(server: Server, limit = 8): Promise<{ gainers: MoverRow[]; losers: MoverRow[]; ready: boolean }> {
   const res = await db.execute<Record<string, unknown>>(sql`
-    WITH ago AS (${dayAgo(server)})
     SELECT i.id AS item_id, i.name, i.icon_url, i.category, m.current_price::float8 AS price, a.price::float8 AS prev,
       m.sales_7d, m.listings, a.listings AS listings_prev, (extract(epoch FROM m.reading_at) * 1000)::float8 AS updated_at
     FROM market_state m
-    JOIN ago a ON a.item_id = m.item_id
     JOIN item i ON i.id = m.item_id
+    CROSS JOIN ${dayAgoFor("m")}
     WHERE m.server = ${server} AND m.current_price IS NOT NULL AND i.feed_status = 'active' AND NOT i.hidden
       AND coalesce(m.sales_7d, 0) >= ${MIN_SALES_7D} AND a.price >= ${MIN_PRICE} AND m.current_price <> a.price
   `);
@@ -80,16 +85,20 @@ export async function getMovers(server: Server, limit = 8): Promise<{ gainers: M
 /** The most listed equipment scrolls, with their current price, 24h change and listings change. */
 export async function getScrollMarket(server: Server, limit = 10): Promise<MoverRow[]> {
   const res = await db.execute<Record<string, unknown>>(sql`
-    WITH ago AS (${dayAgo(server)})
-    SELECT i.id AS item_id, i.name, i.icon_url, i.category, m.current_price::float8 AS price, a.price::float8 AS prev,
-      m.sales_7d, m.listings, a.listings AS listings_prev, (extract(epoch FROM m.reading_at) * 1000)::float8 AS updated_at
-    FROM market_state m
-    JOIN item i ON i.id = m.item_id
-    LEFT JOIN ago a ON a.item_id = m.item_id
-    WHERE m.server = ${server} AND m.current_price IS NOT NULL AND i.feed_status = 'active' AND NOT i.hidden
-      AND i.category = 'Equipment Scroll'
-    ORDER BY m.listings DESC NULLS LAST, i.name
-    LIMIT ${limit}
+    WITH top AS (
+      SELECT m.item_id, m.server, i.name, i.icon_url, i.category, m.current_price, m.sales_7d, m.listings, m.reading_at
+      FROM market_state m
+      JOIN item i ON i.id = m.item_id
+      WHERE m.server = ${server} AND m.current_price IS NOT NULL AND i.feed_status = 'active' AND NOT i.hidden
+        AND i.category = 'Equipment Scroll'
+      ORDER BY m.listings DESC NULLS LAST, i.name
+      LIMIT ${limit}
+    )
+    SELECT t.item_id, t.name, t.icon_url, t.category, t.current_price::float8 AS price, a.price::float8 AS prev,
+      t.sales_7d, t.listings, a.listings AS listings_prev, (extract(epoch FROM t.reading_at) * 1000)::float8 AS updated_at
+    FROM top t
+    LEFT JOIN ${dayAgoFor("t")} ON true
+    ORDER BY t.listings DESC NULLS LAST, t.name
   `);
   return rows(res.rows);
 }
@@ -158,16 +167,20 @@ export const TOP_GEAR_LEVEL = 50;
 /** Level-TOP_GEAR_LEVEL equipment with upgrade slots, most listed first: lowest listing, clean median, listings vs. 24h ago. */
 export async function getEquipMarket(server: Server, limit = 10): Promise<EquipRow[]> {
   const res = await db.execute<Record<string, unknown>>(sql`
-    WITH ago AS (${dayAgo(server)})
-    SELECT i.id AS item_id, i.name, i.icon_url, i.category, m.current_price::float8 AS price, m.recent_price::float8 AS clean,
-      m.listings, a.listings AS listings_prev, (extract(epoch FROM m.reading_at) * 1000)::float8 AS read_at
-    FROM market_state m JOIN item i ON i.id = m.item_id
-    LEFT JOIN ago a ON a.item_id = m.item_id
-    WHERE m.server = ${server} AND i.feed_status = 'active' AND NOT i.hidden AND i.tab = 'equip'
-      AND coalesce((i.stats ->> 'tuc')::int, 0) > 0 AND (i.stats ->> 'reqLevel')::int = ${TOP_GEAR_LEVEL}
-      AND m.current_price IS NOT NULL
-    ORDER BY m.listings DESC NULLS LAST, i.name
-    LIMIT ${limit}
+    WITH top AS (
+      SELECT m.item_id, m.server, i.name, i.icon_url, i.category, m.current_price, m.recent_price, m.listings, m.reading_at
+      FROM market_state m JOIN item i ON i.id = m.item_id
+      WHERE m.server = ${server} AND i.feed_status = 'active' AND NOT i.hidden AND i.tab = 'equip'
+        AND coalesce((i.stats ->> 'tuc')::int, 0) > 0 AND (i.stats ->> 'reqLevel')::int = ${TOP_GEAR_LEVEL}
+        AND m.current_price IS NOT NULL
+      ORDER BY m.listings DESC NULLS LAST, i.name
+      LIMIT ${limit}
+    )
+    SELECT t.item_id, t.name, t.icon_url, t.category, t.current_price::float8 AS price, t.recent_price::float8 AS clean,
+      t.listings, a.listings AS listings_prev, (extract(epoch FROM t.reading_at) * 1000)::float8 AS read_at
+    FROM top t
+    LEFT JOIN ${dayAgoFor("t")} ON true
+    ORDER BY t.listings DESC NULLS LAST, t.name
   `);
   return res.rows.map((r) => ({
     itemId: Number(r.item_id),

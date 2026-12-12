@@ -2,8 +2,7 @@ import Link from "next/link";
 import { NxSummary } from "@/components/nx-summary";
 import { BigSalesWidget, EquipMarketWidget, MoversWidget, ScrollMarketWidget } from "@/components/market-widgets";
 import { ServerTabs } from "@/components/server-tabs";
-import { getBigSales, getEquipMarket, getMovers, getScrollMarket } from "@/lib/market/movers";
-import { getEquipCharts } from "@/lib/market/roll-chart";
+import { getHomeMarket } from "@/lib/market/home";
 import { resolveServer } from "@/lib/viewer";
 import { SERVER_LABELS } from "@/lib/servers";
 import { isAdmin } from "@/lib/auth";
@@ -16,16 +15,11 @@ export default async function Home(props: PageProps<"/">) {
   const serverParam = Array.isArray(sp.server) ? sp.server[0] : sp.server;
   const { server, user } = await resolveServer(serverParam);
   const qs = serverParam ? `?server=${serverParam}` : "";
-  const [movers, scrolls, equips, bigSales, job] = await Promise.all([
-    getMovers(server),
-    getScrollMarket(server),
-    getEquipMarket(server),
-    getBigSales(server),
+  // Market data is cached per world; the admin job card stays live.
+  const [{ movers, scrolls, equips, bigSales, equipCharts }, job] = await Promise.all([
+    getHomeMarket(server),
     isAdmin(user) ? getMarketJobStatus() : null,
   ]);
-  // Roll charts (two wide columns) for the first two listed gear that have sales to chart.
-  const chartMap = await getEquipCharts(server, equips.map((e) => e.itemId));
-  const equipCharts = equips.flatMap((e) => chartMap.get(e.itemId) ?? []).slice(0, 2);
 
   return (
     <div className="space-y-6">
