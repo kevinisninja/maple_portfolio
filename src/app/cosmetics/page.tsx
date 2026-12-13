@@ -4,7 +4,8 @@ import { ItemIcon } from "@/components/item-icon";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 
-export const metadata = { title: "Unreleased cosmetics · Maple Portfolio" };
+// Link-only: not in the nav, and kept out of search results.
+export const metadata = { title: "Unreleased cosmetics · Maple Portfolio", robots: { index: false, follow: false } };
 
 type Cosmetic = { id: number; name: string; category: string; desc: string | null; icon: boolean };
 const PAGE_SIZE = 240;
