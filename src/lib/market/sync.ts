@@ -20,7 +20,9 @@ import { BudgetExhausted, MesosWatch, type PricesItem, type Sale } from "./clien
  *    see writeReadings); price history (item_price) is each day's median of it.
  *    Item pages also refresh one item on demand once it's 15 minutes old
  *    (refreshIfStale).
- * 2. Paused items are rechecked daily and become active once they trade.
+ * 2. Paused items are rechecked daily and become active once they trade. An active item
+ *    that has never traded (nothing listed or sold this week in either world, and no
+ *    sales history) is paused by the sweep, e.g. a newly patched-in item not yet traded.
  * 3. Sales reads: every traded item at least daily (equipment every 6 hours once
  *    backfill is done). A read pages back until it reaches the previous read's newest
  *    sale, so the sales history (sale_day, sale_roll_day) has no gaps.
@@ -79,6 +81,8 @@ export type SyncResult = {
   dailyLimit?: number | null;
   swept: number;
   activated: number;
+  /** Active items paused because they've never traded (see pauseNeverTraded). */
+  paused?: number;
   salesRead: number;
   /** Pages those reads took (a read pages back to the previous one). */
   readPages?: number;
@@ -92,7 +96,7 @@ export type SyncResult = {
 type Grade = "all" | "clean" | "scrolled";
 
 export async function runMarketSync({ maxCalls = RUN_MAX_CALLS } = {}): Promise<SyncResult> {
-  const result: SyncResult = { calls: 0, dailyRemaining: null, swept: 0, activated: 0, salesRead: 0, readPages: 0, backfillPages: 0, errors: [] };
+  const result: SyncResult = { calls: 0, dailyRemaining: null, swept: 0, activated: 0, paused: 0, salesRead: 0, readPages: 0, backfillPages: 0, errors: [] };
   if (!(await takeLease())) return { ...result, skipped: "Another run is in progress" };
   const mw = new MesosWatch(maxCalls, { minGapMs: MIN_GAP_MS, deadline: Date.now() + RUN_DEADLINE_MS, waitOn429: 60 });
   try {
@@ -229,6 +233,7 @@ async function sweep(mw: MesosWatch, server: Server, sweepMin: number, result: S
       await db.execute(sql`UPDATE item SET feed_status = 'active' WHERE id = ANY(${intArray(wake)})`);
       result.activated += wake.length;
     }
+    result.paused = (result.paused ?? 0) + (await pauseNeverTraded(rows));
     swept += rows.length;
     result.swept += rows.length;
     if (rows.length) priced.add(server);
@@ -237,6 +242,27 @@ async function sweep(mw: MesosWatch, server: Server, sweepMin: number, result: S
     await db.execute(sql`DELETE FROM market_reading WHERE at < now() - ${`${READING_RETENTION_DAYS} days`}::interval`);
     await db.execute(sql`DELETE FROM big_sale WHERE sold_at < now() - interval '30 days'`);
   }
+}
+
+/**
+ * Pause swept active items that have never traded: nothing listed and no sales this
+ * week in either world (an unswept world doesn't count as quiet), and no sales history
+ * at all. Items that traded before stay active, so a slow market keeps its prices.
+ * Paused items are rechecked daily and wake once anything is listed or sold.
+ */
+async function pauseNeverTraded(rows: ReadingRow[]): Promise<number> {
+  const quiet = rows.filter((r) => r.status === "active" && r.sales7d === 0 && r.listings === 0).map((r) => r.item_id);
+  if (!quiet.length) return 0;
+  const res = await db.execute(sql`
+    UPDATE item i SET feed_status = 'paused'
+    WHERE i.id = ANY(${intArray(quiet)}) AND i.feed_status = 'active'
+      AND NOT EXISTS (
+        SELECT 1 FROM market_state m WHERE m.item_id = i.id
+          AND (m.reading_at IS NULL OR coalesce(m.listings, 0) > 0 OR coalesce(m.sales_7d, 0) > 0))
+      AND NOT EXISTS (SELECT 1 FROM sale_day s WHERE s.item_id = i.id)
+    RETURNING i.id
+  `);
+  return res.rows.length;
 }
 
 /**

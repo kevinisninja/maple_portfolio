@@ -117,7 +117,8 @@ export const item = pgTable(
     /**
      * Market feed: active = priced hourly; paused = no trades yet (e.g. not released),
      * rechecked daily and re-activated automatically once it trades; untradeable =
-     * never fetched. Set by admins / migrations; the catalog seed never touches it.
+     * never fetched. The market job pauses never-traded items and wakes paused ones;
+     * untradeable is set by admins / migrations. The catalog seed never touches it.
      */
     feedStatus: feedStatusEnum("feed_status").notNull().default("active"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
