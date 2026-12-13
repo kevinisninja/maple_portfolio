@@ -1,5 +1,19 @@
 [
   {
+    "slug": "style-box",
+    "name": "Style Box",
+    "gameId": null,
+    "availableFrom": "2026-12-16",
+    "availableUntil": "2026-12-30",
+    "upcoming": true,
+    "price": {
+      "currency": "NX",
+      "single": 0
+    },
+    "source": "https://www.nexon.com/maplestory/game/random-box-rates",
+    "items": []
+  },
+  {
     "slug": "winter",
     "name": "Mystery Fashion Crate (Winter)",
     "gameId": 5222000,

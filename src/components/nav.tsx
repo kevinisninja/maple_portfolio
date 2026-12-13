@@ -13,9 +13,6 @@ export async function Nav() {
         <Link href="/items" className="text-sm hover:underline">
           Items
         </Link>
-        <Link href="/indices" className="text-sm hover:underline">
-          Indices
-        </Link>
         <Link href="/nx" className="text-sm hover:underline">
           NX market
         </Link>

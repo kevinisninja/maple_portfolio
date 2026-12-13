@@ -30,6 +30,8 @@ export type Crate = {
   source: string;
   /** Wayback copy, for rates Nexon has since overwritten in place. */
   archivedSource?: string;
+  /** Prep for an announced crate: kept off public pages until `availableFrom`, though the market job already tracks its items. */
+  upcoming?: boolean;
   items: CrateReward[];
 };
 
@@ -45,6 +47,16 @@ const COARSE_WINDOW_S = 8 * 3600;
 
 export function getCrate(slug: string): Crate | undefined {
   return CRATES.find((c) => c.slug === slug);
+}
+
+/** False until an upcoming crate's release day (UTC). Unreleased crates stay off public pages and out of the NX 100. */
+export function isReleased(crate: Crate, today = todayUtc()): boolean {
+  return !crate.upcoming || crate.availableFrom <= today;
+}
+
+/** The crates to show today. */
+export function releasedCrates(today = todayUtc()): Crate[] {
+  return CRATES.filter((c) => isReleased(c, today));
 }
 
 export function isOnSale(crate: Crate, today = todayUtc()): boolean {
@@ -83,7 +95,7 @@ export function measureCrate(crate: Crate, priceOf: PriceOf): CrateMeasures | nu
 }
 
 /** NX 100 value: the sum of the TOP_N highest prices among all crate rewards. */
-export function measureTop(priceOf: PriceOf, gameIds = crateGameIds()): number | null {
+export function measureTop(priceOf: PriceOf, gameIds = crateGameIds(releasedCrates())): number | null {
   const prices = gameIds.map(priceOf).filter((p): p is number => p != null);
   if (!prices.length) return null;
   return prices.sort((a, b) => b - a).slice(0, TOP_N).reduce((s, p) => s + p, 0);
@@ -199,6 +211,7 @@ export async function getCrateIndices(
   crates: Crate[] = CRATES,
   { coarse = false }: { coarse?: boolean } = {},
 ): Promise<CrateIndex[]> {
+  crates = crates.filter((c) => c.items.length);
   const [market, points] = await Promise.all([
     loadMarket(server, crateGameIds(crates)),
     loadPoints(server, crates.map((c) => crateKey(c.slug)), { coarse }),
@@ -255,10 +268,11 @@ export type TopIndex = {
 
 /** The NX 100. Constituents are re-picked from current prices on every reading. */
 export async function getTopIndex(server: Server, { coarse = false }: { coarse?: boolean } = {}): Promise<TopIndex> {
-  const gameIds = crateGameIds();
+  const crates = releasedCrates();
+  const gameIds = crateGameIds(crates);
   const [market, points] = await Promise.all([loadMarket(server, gameIds), loadPoints(server, [TOP_KEY], { coarse })]);
   const dropsFrom = new Map<number, TopRow["crates"]>();
-  for (const crate of CRATES) {
+  for (const crate of crates) {
     for (const r of crate.items) {
       if (r.gameId != null) dropsFrom.set(r.gameId, [...(dropsFrom.get(r.gameId) ?? []), { slug: crate.slug, name: crate.name, rate: r.rate }]);
     }
@@ -278,6 +292,41 @@ export async function getTopIndex(server: Server, { coarse = false }: { coarse?:
     universe: gameIds.length,
     asOf: market.asOf,
   };
+}
+
+/* ───────────── Win / loss odds ───────────── */
+
+export type WinLoss = {
+  /** Chance (0–1) that one crate's item is worth more than the crate cost. */
+  pWin: number;
+  /** Average profit over the winning outcomes (conditional expectation). */
+  avgWin: number;
+  pLose: number;
+  /** Average loss (positive mesos) over the losing outcomes; unpriced items count as worth zero. */
+  avgLoss: number;
+};
+
+/**
+ * Splits one crate's outcomes at its cost. pWin × avgWin − pLose × avgLoss is the
+ * expected net (expected payout − cost); this shows how that net is made up.
+ * A draw exactly at cost counts as neither a win nor a loss (its odds are left out of both).
+ */
+export function winLoss(rows: { rate: number; price: number | null }[], cost: number): WinLoss | null {
+  const total = rows.reduce((s, r) => s + r.rate, 0);
+  if (!total) return null;
+  let pWin = 0, win = 0, pLose = 0, loss = 0;
+  for (const r of rows) {
+    const net = (r.price ?? 0) - cost;
+    const p = r.rate / total;
+    if (net > 0) {
+      pWin += p;
+      win += p * net;
+    } else if (net < 0) {
+      pLose += p;
+      loss -= p * net;
+    }
+  }
+  return { pWin, avgWin: pWin ? win / pWin : 0, pLose, avgLoss: pLose ? loss / pLose : 0 };
 }
 
 /* ───────────── Price distribution ───────────── */

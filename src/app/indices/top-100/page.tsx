@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CRATES, formatRate, getTopIndex, priceDistribution, TOP_N } from "@/lib/crates";
+import { formatRate, releasedCrates, getTopIndex, priceDistribution, TOP_N } from "@/lib/crates";
 import { resolveServer } from "@/lib/viewer";
 import { fullMesos, mesos } from "@/lib/format";
 import { SERVER_LABELS } from "@/lib/servers";
@@ -44,7 +44,7 @@ export default async function TopIndexPage(props: PageProps<"/indices/top-100">)
         <div>
           <h1 className="text-2xl font-semibold">NX {TOP_N}</h1>
           <p className="text-sm text-[var(--muted)]">
-            Sum of the {TOP_N} most valuable items across all {CRATES.length} Mystery Fashion Crates. Picked from{" "}
+            Sum of the {TOP_N} most valuable items across all {releasedCrates().length} Mystery Fashion Crates. Picked from{" "}
             {universe} items and re-ranked on each day&apos;s prices.
           </p>
         </div>
@@ -109,8 +109,8 @@ export default async function TopIndexPage(props: PageProps<"/indices/top-100">)
         </section>
       )}
 
-      <Link href={`/indices${qs}`} className="block text-center text-sm text-[var(--accent)] hover:underline">
-        ← All indices
+      <Link href={`/nx${qs}`} className="block text-center text-sm text-[var(--accent)] hover:underline">
+        ← NX market
       </Link>
     </div>
   );

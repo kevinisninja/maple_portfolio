@@ -7,9 +7,12 @@ import {
   getCrate,
   getCrateIndices,
   isOnSale,
+  isReleased,
   priceDistribution,
+  winLoss,
   type IndexRow,
 } from "@/lib/crates";
+import { getSessionUser, isAdmin } from "@/lib/auth";
 import { resolveServer } from "@/lib/viewer";
 import { fullMesos, mesos, nxRatio } from "@/lib/format";
 import { getNxMarket, marketPriceOf } from "@/lib/nx-market";
@@ -40,6 +43,19 @@ export async function generateMetadata(props: PageProps<"/indices/[slug]">) {
 export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">) {
   const crate = getCrate((await props.params).slug);
   if (!crate) notFound();
+  // Upcoming crates: admins can preview the page before release day.
+  const preview = !isReleased(crate);
+  if (preview && !isAdmin(await getSessionUser())) notFound();
+  if (!crate.items.length) {
+    return (
+      <div className="card space-y-1 text-sm">
+        <h1 className="text-lg font-semibold">{crate.name}</h1>
+        <p className="text-[var(--muted)]">
+          Releases {formatSaleWindow(crate)}. Its rewards and rates aren&apos;t in data/crates.json yet.
+        </p>
+      </div>
+    );
+  }
   const sp = await props.searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const serverParam = one(sp.server);
@@ -104,7 +120,8 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
               <h1 className="text-2xl font-semibold">{crate.name}</h1>
               <p className="text-sm text-[var(--muted)]">
                 Crate index · {crate.items.length} items
-                {isOnSale(crate, today) && <span className="ml-2 font-medium text-[var(--accent)]">On sale</span>}
+                {isOnSale(crate, today) && !preview && <span className="ml-2 font-medium text-[var(--accent)]">On sale</span>}
+                {preview && <span className="ml-2 font-medium text-[var(--accent)]">Upcoming · admin preview</span>}
               </p>
             </div>
           </div>
@@ -121,6 +138,7 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
             />
             {costs.length ? (
               <PayoutVsCost
+                odds={winLoss(rows, costs[0].cost)}
                 expected={now.expected}
                 dayAgo={dayAgo?.expected ?? null}
                 costs={costs}
@@ -272,10 +290,10 @@ export default async function CrateIndexPage(props: PageProps<"/indices/[slug]">
           </p>
         </section>
         <Link
-          href={`/indices${serverParam ? `?server=${serverParam}` : ""}`}
+          href={`/nx${serverParam ? `?server=${serverParam}` : ""}`}
           className="block text-center text-sm text-[var(--accent)] hover:underline"
         >
-          ← All crates
+          ← NX market
         </Link>
       </aside>
     </div>
@@ -295,11 +313,13 @@ type CostRow = { qty: number; cost: number; note: string };
 
 /** Expected payout next to what opening costs in mesos, per crate and per bundle. */
 function PayoutVsCost({
+  odds,
   expected,
   dayAgo,
   costs,
   costLabel,
 }: {
+  odds: ReturnType<typeof winLoss>;
   expected: number;
   dayAgo: number | null;
   costs: CostRow[];
@@ -347,12 +367,37 @@ function PayoutVsCost({
           })}
         </tbody>
       </table>
+      {odds && (
+        <div className="mt-3 grid gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-2">
+          <div>
+            <div className="text-xs text-[var(--muted)]">Chance to profit (1 crate)</div>
+            <div className="text-lg font-semibold text-[var(--up)] tabular-nums">{pct(odds.pWin)}</div>
+            <div className="text-xs text-[var(--muted)]">
+              average win <span className="text-[var(--up)] tabular-nums" title={fullMesos(Math.round(odds.avgWin))}>+{mesos(odds.avgWin)}</span>
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-[var(--muted)]">Chance to lose (1 crate)</div>
+            <div className="text-lg font-semibold text-[var(--down)] tabular-nums">{pct(odds.pLose)}</div>
+            <div className="text-xs text-[var(--muted)]">
+              average loss <span className="text-[var(--down)] tabular-nums" title={fullMesos(Math.round(odds.avgLoss))}>−{mesos(odds.avgLoss)}</span>
+            </div>
+          </div>
+        </div>
+      )}
       <p className="mt-1 text-xs text-[var(--muted)]">
+        {odds &&
+          `Profit means the item you get is worth more than the ${costLabel.toLowerCase()} of one crate. Average win and loss are taken over those outcomes only, so chance × average win − chance × average loss = payout − cost. `}
         Payout = Σ drop rate × value per crate. {costLabel} = {costs[0].note}
         {costs[1] && `; bundle = ${costs[1].note}`}. Items without a price count as zero in the payout.
       </p>
     </div>
   );
+}
+
+/** 0.4321 → "43.2%" */
+function pct(p: number) {
+  return `${(p * 100).toFixed(1)}%`;
 }
 
 function Stat({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) {
