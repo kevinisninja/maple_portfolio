@@ -380,7 +380,7 @@ export const bigSale = pgTable(
  * Cash Shop looks from the client dump that aren't in the item catalog: never a
  * crate reward or seen trading, so likely unreleased. Kept in the database rather
  * than the (public) repo; uploaded by scripts/upload-cosmetics.mjs after an item
- * build, and browsed on /admin/cosmetics.
+ * build, and shown publicly on /cosmetics.
  */
 export const cosmetic = pgTable("cosmetic", {
   /** Game item ID. */

@@ -16,20 +16,18 @@ export async function Nav() {
         <Link href="/nx" className="text-sm hover:underline">
           NX market
         </Link>
+        <Link href="/cosmetics" className="text-sm hover:underline">
+          Unreleased
+        </Link>
         {user ? (
           <>
             <Link href="/dashboard" className="text-sm hover:underline">
               My portfolio
             </Link>
             {isAdmin(user) && (
-              <>
-                <Link href="/admin/prices" className="text-sm hover:underline">
-                  Prices
-                </Link>
-                <Link href="/admin/cosmetics" className="text-sm hover:underline">
-                  Cosmetics
-                </Link>
-              </>
+              <Link href="/admin/prices" className="text-sm hover:underline">
+                Prices
+              </Link>
             )}
             <SignOutButton />
           </>

@@ -1,0 +1,9 @@
+{
+  "note": "Cosmetics that are out (or were sold and are gone) but never trade, so the item build leaves them off the unreleased-cosmetics list. One group per release.",
+  "groups": [
+    {
+      "name": "Frieren collab (Signature Style Collection)",
+      "ids": [1007123, 1007124, 1007125, 1037001, 1057076, 1057077, 1057078, 1057079, 1057080, 1057081, 1057082, 1057083, 1057084, 1057085, 1057086, 1057087, 1077044, 1077045, 1077046, 1077047, 1077048, 1077049, 1077050, 1077051, 1077052, 1087014, 1087015, 1087016, 1087017, 1702030, 1702031, 1702032, 1702033, 1702034, 1702035]
+    }
+  ]
+}

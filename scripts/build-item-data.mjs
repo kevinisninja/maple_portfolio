@@ -10,7 +10,9 @@
  *   public/items/<id>.png  inventory icons (served from the CDN)
  *   data/cosmetics.json    Cash cosmetics (equips) that aren't in the catalog
  *                          above: never in a crate or seen trading, so likely
- *                          unreleased. Browsed on /admin/cosmetics.
+ *                          unreleased (minus data/cosmetics-exclude.json:
+ *                          looks that came out but never trade, e.g. collabs).
+ *                          Browsed on /cosmetics.
  *   data/cosmetic-icons/   their icons
  *                          Both are gitignored (the repo is public): upload them
  *                          with scripts/upload-cosmetics.mjs.
@@ -206,10 +208,14 @@ fs.writeFileSync(outJson, JSON.stringify(items));
 fs.rmSync(outCosmeticIcons, { recursive: true, force: true });
 fs.mkdirSync(outCosmeticIcons, { recursive: true });
 const inCatalog = new Set(items.map((i) => i.id));
+const excludePath = path.join(root, "data", "cosmetics-exclude.json");
+const excluded = new Set(
+  fs.existsSync(excludePath) ? JSON.parse(fs.readFileSync(excludePath, "utf8")).groups.flatMap((g) => g.ids) : [],
+);
 const cosmetics = [];
 for (const r of records.equip) {
   const name = cleanText(r.name);
-  if (!name || !r.data?.info?.cash || inCatalog.has(r.id)) continue;
+  if (!name || !r.data?.info?.cash || inCatalog.has(r.id) || excluded.has(r.id)) continue;
   let hasIcon = false;
   if (r.icon) {
     const from = path.join(r.baseDir, r.icon);
