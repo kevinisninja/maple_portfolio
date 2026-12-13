@@ -22,9 +22,14 @@ export async function Nav() {
               My portfolio
             </Link>
             {isAdmin(user) && (
-              <Link href="/admin/prices" className="text-sm hover:underline">
-                Prices
-              </Link>
+              <>
+                <Link href="/admin/prices" className="text-sm hover:underline">
+                  Prices
+                </Link>
+                <Link href="/admin/cosmetics" className="text-sm hover:underline">
+                  Cosmetics
+                </Link>
+              </>
             )}
             <SignOutButton />
           </>

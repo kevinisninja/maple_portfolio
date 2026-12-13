@@ -373,3 +373,22 @@ export const bigSale = pgTable(
   },
   (t) => [primaryKey({ columns: [t.itemId, t.server, t.soldAt, t.unitPrice] }), index("big_sale_recent_idx").on(t.server, t.soldAt)],
 );
+
+/* ───────────── Unreleased cosmetics (admin) ───────────── */
+
+/**
+ * Cash Shop looks from the client dump that aren't in the item catalog: never a
+ * crate reward or seen trading, so likely unreleased. Kept in the database rather
+ * than the (public) repo; uploaded by scripts/upload-cosmetics.mjs after an item
+ * build, and browsed on /admin/cosmetics.
+ */
+export const cosmetic = pgTable("cosmetic", {
+  /** Game item ID. */
+  id: integer("id").primaryKey(),
+  name: text("name").notNull(),
+  category: text("category").notNull(),
+  description: text("description"),
+  /** PNG icon, base64. */
+  icon: text("icon"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});

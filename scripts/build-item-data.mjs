@@ -8,6 +8,12 @@
  *                          the Cash items in data/market-items.json, which
  *                          players trade)
  *   public/items/<id>.png  inventory icons (served from the CDN)
+ *   data/cosmetics.json    Cash cosmetics (equips) that aren't in the catalog
+ *                          above: never in a crate or seen trading, so likely
+ *                          unreleased. Browsed on /admin/cosmetics.
+ *   data/cosmetic-icons/   their icons
+ *                          Both are gitignored (the repo is public): upload them
+ *                          with scripts/upload-cosmetics.mjs.
  *
  * Folders under data/item-supplements/ (same layout: <tab>.json plus
  * <tab>/icons/) are merged over the dump, record by record, for items added
@@ -31,6 +37,8 @@ if (!src || !fs.existsSync(path.join(src, "summary.json"))) {
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..");
 const outJson = path.join(root, "data", "items.json");
 const outIcons = path.join(root, "public", "items");
+const outCosmetics = path.join(root, "data", "cosmetics.json");
+const outCosmeticIcons = path.join(root, "data", "cosmetic-icons");
 const cratesPath = path.join(root, "data", "crates.json");
 const supplementsDir = path.join(root, "data", "item-supplements");
 /** Cash items seen trading on mesos.watch (from a catalog sweep); kept like crate items. */
@@ -193,6 +201,28 @@ for (const tab of TABS) {
 }
 items.sort((a, b) => a.id - b.id);
 fs.writeFileSync(outJson, JSON.stringify(items));
+
+// Cash cosmetics the catalog left out (not crate rewards, never seen trading).
+fs.rmSync(outCosmeticIcons, { recursive: true, force: true });
+fs.mkdirSync(outCosmeticIcons, { recursive: true });
+const inCatalog = new Set(items.map((i) => i.id));
+const cosmetics = [];
+for (const r of records.equip) {
+  const name = cleanText(r.name);
+  if (!name || !r.data?.info?.cash || inCatalog.has(r.id)) continue;
+  let hasIcon = false;
+  if (r.icon) {
+    const from = path.join(r.baseDir, r.icon);
+    if (fs.existsSync(from)) {
+      fs.copyFileSync(from, path.join(outCosmeticIcons, `${r.id}.png`));
+      hasIcon = true;
+    }
+  }
+  cosmetics.push({ id: r.id, name, category: r.subcategory ?? r.category ?? "Other", desc: cleanText(r.desc), icon: hasIcon });
+}
+cosmetics.sort((a, b) => a.id - b.id);
+fs.writeFileSync(outCosmetics, JSON.stringify(cosmetics));
+console.log(`Wrote ${cosmetics.length} unreleased cosmetics to data/cosmetics.json (upload: scripts/upload-cosmetics.mjs)`);
 const tradeable = items.filter((i) => i.tradeable).length;
 console.log(`Wrote ${items.length} items (${tradeable} tradeable) and ${icons} icons`, counts);
 const missingCrateItems = [...crateIds].filter((id) => !items.some((i) => i.id === id));

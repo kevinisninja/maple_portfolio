@@ -47,3 +47,7 @@ next-env.d.ts
 items.zip
 /items/
 crate_items.zip
+
+# unreleased cosmetics from the item build: uploaded to the database, kept out of the public repo
+/data/cosmetics.json
+/data/cosmetic-icons/
