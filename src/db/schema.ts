@@ -12,6 +12,7 @@ import {
   index,
   pgEnum,
   jsonb,
+  doublePrecision,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { DEFAULT_SERVER, SERVERS, type Server } from "@/lib/servers";
@@ -372,6 +373,34 @@ export const bigSale = pgTable(
     grade: text("grade").notNull(),
   },
   (t) => [primaryKey({ columns: [t.itemId, t.server, t.soldAt, t.unitPrice] }), index("big_sale_recent_idx").on(t.server, t.soldAt)],
+);
+
+/* ───────────── Market indices ───────────── */
+
+/** One component's price on an index_day: label → price (null when it has none yet). */
+export type IndexParts = Record<string, { price: number | null; sales: number; stale: boolean }>;
+
+/**
+ * Daily market indices (data/indices.json), rebuilt from sale_day / sale_roll_day by
+ * src/lib/market-indices.ts. `value` is the basket's meso total; `level` is the
+ * chained index (100 on the index's first priced day). The composite has no value.
+ */
+export const indexDay = pgTable(
+  "index_day",
+  {
+    key: text("key").notNull(),
+    server: serverEnum("server").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    value: bigint("value", { mode: "number" }),
+    level: doublePrecision("level").notNull(),
+    /** Components with a price (fresh or carried) out of all components. */
+    priced: integer("priced").notNull(),
+    total: integer("total").notNull(),
+    /** Sales across the components that day. */
+    sales: integer("sales").notNull(),
+    parts: jsonb("parts").$type<IndexParts>(),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.server, t.day] })],
 );
 
 /* ───────────── Unreleased cosmetics (admin) ───────────── */

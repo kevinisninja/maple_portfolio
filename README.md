@@ -59,6 +59,16 @@ Each reward is matched to a game ID by name. Rewards added after the last client
 
 To add a crate, append an entry to `data/crates.json` (rates should sum to 100) and run `npm run items:build` so its items are in the catalog.
 
+## Market indices
+
+`/markets` shows daily indices of whole markets, defined in `data/indices.json` and rebuilt from the sales history (`sale_day`, and `sale_roll_day` for components filtered by stats) into `index_day` by `src/lib/market-indices.ts`:
+
+- **Throwing stars, scrolls, NX shop items, NX 100, level 50 weapons, gloves, crafting materials, top ETC drops.** A component is one or more items, optionally only clean or scrolled copies and only copies with stats in a range (e.g. Work Gloves with 2 crit rate and 5–9 ATT). Its daily price is the median of that day's sales (widened to 3 or 7 days when under 3 sales), and it carries forward on days without sales.
+- **Value** is the basket's meso total. **Level** starts at 100 and moves each day by the weighted geometric mean of the components' price changes, over the components priced both days, so items starting or stopping trading don't move it. The NX 100 re-picks its top 100 each day and compares them with the same items the day before.
+- **Maple CPI** combines the index levels by the weights in `composite.weights`. Scrolls, NX and stars carry most of the weight.
+
+Every 6 hours at most, after a run, the market job recomputes the last 14 days, since sales arrive up to 4 days late, and leaves older days as stored. A full rebuild from launch (`GET /api/cron/indices` with the cron secret) replaces every index's history. Run it once the sales backfill has finished, and after editing a basket. `?mode=recent` runs the 14-day update by hand.
+
 ## Pages
 
 - `/`: landing page and top 10

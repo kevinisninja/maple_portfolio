@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { runMarketSync } from "@/lib/market/sync";
+import { maybeUpdateMarketIndices } from "@/lib/market-indices";
 
 export const maxDuration = 300;
 
@@ -25,9 +26,23 @@ export async function GET(request: Request) {
     after(async () => {
       const r = await runMarketSync();
       console.log("[market] background run", JSON.stringify(r));
+      await rebuildIndices();
     });
     return Response.json({ ok: true, started: true });
   }
   const result = await runMarketSync();
-  return Response.json({ ok: result.errors.length === 0, ...result });
+  const indices = await rebuildIndices();
+  return Response.json({ ok: result.errors.length === 0, ...result, indices });
+}
+
+/** Market indices: the last two weeks are recomputed from the sales history every few hours, after a run (see src/lib/market-indices.ts). */
+async function rebuildIndices() {
+  try {
+    const r = await maybeUpdateMarketIndices();
+    if (r) console.log("[indices] updated", JSON.stringify(r));
+    return r;
+  } catch (err) {
+    console.error("[indices] update failed", err);
+    return { error: String(err) };
+  }
 }

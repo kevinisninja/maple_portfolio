@@ -1,0 +1,1259 @@
+{
+  "$comment": "Market indices (src/lib/market-indices.ts). Each index is a basket of components; a component is one or more items (`items`: game IDs, or `match`: every equip in a category, optionally only for some jobs: 1 warrior, 2 magician, 4 archer, 8 thief), optionally only clean or scrolled copies (`grade`) and only copies whose stats fall in a range (`stats`: mesos.watch stat keys like watk, matk, crit_rate, each [min, max], null = no max; a stat a copy doesn't show counts as 0). `weight` (default 1) weighs a component within its index. Levels start at 100 on each index's first priced day and are chained day to day, so components can join or go quiet without moving the index. The composite weighs whole indices.",
+  "launch": "2026-10-06",
+  "composite": {
+    "key": "maple-cpi",
+    "name": "Maple CPI",
+    "description": "Overall meso inflation: a weighted basket of the indices below. Scrolls, NX and stars carry most of the weight because their prices track inflation; best-in-slot gear has a smaller share, and ETC, which has plateaued, plays a small part.",
+    "weights": {
+      "stars": 15,
+      "scrolls": 30,
+      "nx-shop": 15,
+      "nx-100": 10,
+      "weapons": 12,
+      "gloves": 11,
+      "crafting": 5,
+      "etc-drops": 2
+    }
+  },
+  "indices": [
+    {
+      "key": "stars",
+      "name": "Throwing stars",
+      "description": "Every throwing star and knife that trades.",
+      "components": [
+        {
+          "label": "Wolbi Throwing Stars",
+          "items": [
+            2070001
+          ]
+        },
+        {
+          "label": "Mokbi Throwing Stars",
+          "items": [
+            2070002
+          ]
+        },
+        {
+          "label": "Kumbi Throwing Stars",
+          "items": [
+            2070003
+          ]
+        },
+        {
+          "label": "Tobi Throwing Stars",
+          "items": [
+            2070004
+          ]
+        },
+        {
+          "label": "Steely Throwing Knives",
+          "items": [
+            2070005
+          ]
+        },
+        {
+          "label": "Wooden Top",
+          "items": [
+            2070009
+          ]
+        },
+        {
+          "label": "Icicle",
+          "items": [
+            2070010
+          ]
+        },
+        {
+          "label": "Ilbi Throwing Stars",
+          "items": [
+            2070006
+          ]
+        },
+        {
+          "label": "Hwabi Throwing Stars",
+          "items": [
+            2070007
+          ]
+        }
+      ]
+    },
+    {
+      "key": "scrolls",
+      "name": "Scrolls",
+      "description": "The most-used scrolls: overall armor stats, weapon attack and magic attack, earring stats and crit damage, gloves attack, magic attack and crit rate. Tiers that trade at least ~300 a week.",
+      "components": [
+        {
+          "label": "Bow Attack Scroll: Greater",
+          "items": [
+            2044502
+          ]
+        },
+        {
+          "label": "Bow Attack Scroll: Intermediate",
+          "items": [
+            2044501
+          ]
+        },
+        {
+          "label": "Bow Attack Scroll: Lesser",
+          "items": [
+            2044500
+          ]
+        },
+        {
+          "label": "Claw Attack Scroll: Greater",
+          "items": [
+            2044702
+          ]
+        },
+        {
+          "label": "Claw Attack Scroll: Intermediate",
+          "items": [
+            2044701
+          ]
+        },
+        {
+          "label": "Claw Attack Scroll: Lesser",
+          "items": [
+            2044700
+          ]
+        },
+        {
+          "label": "Crossbow Attack Scroll: Greater",
+          "items": [
+            2044602
+          ]
+        },
+        {
+          "label": "Crossbow Attack Scroll: Intermediate",
+          "items": [
+            2044601
+          ]
+        },
+        {
+          "label": "Dagger Attack Scroll: Chaos",
+          "items": [
+            2043303
+          ]
+        },
+        {
+          "label": "Dagger Attack Scroll: Greater",
+          "items": [
+            2043302
+          ]
+        },
+        {
+          "label": "Dagger Attack Scroll: Intermediate",
+          "items": [
+            2043301
+          ]
+        },
+        {
+          "label": "Dagger Attack Scroll: Lesser",
+          "items": [
+            2043300
+          ]
+        },
+        {
+          "label": "Earring Crit. Damage Scroll: Greater",
+          "items": [
+            2040318
+          ]
+        },
+        {
+          "label": "Earring Crit. Damage Scroll: Intermediate",
+          "items": [
+            2040317
+          ]
+        },
+        {
+          "label": "Earring DEX Scroll: Greater",
+          "items": [
+            2040306
+          ]
+        },
+        {
+          "label": "Earring DEX Scroll: Intermediate",
+          "items": [
+            2040305
+          ]
+        },
+        {
+          "label": "Earring DEX Scroll: Lesser",
+          "items": [
+            2040304
+          ]
+        },
+        {
+          "label": "Earring INT Scroll: Greater",
+          "items": [
+            2040310
+          ]
+        },
+        {
+          "label": "Earring INT Scroll: Intermediate",
+          "items": [
+            2040309
+          ]
+        },
+        {
+          "label": "Earring INT Scroll: Lesser",
+          "items": [
+            2040308
+          ]
+        },
+        {
+          "label": "Earring LUK Scroll: Greater",
+          "items": [
+            2040314
+          ]
+        },
+        {
+          "label": "Earring LUK Scroll: Intermediate",
+          "items": [
+            2040313
+          ]
+        },
+        {
+          "label": "Earring LUK Scroll: Lesser",
+          "items": [
+            2040312
+          ]
+        },
+        {
+          "label": "Earring STR Scroll: Greater",
+          "items": [
+            2040302
+          ]
+        },
+        {
+          "label": "Earring STR Scroll: Intermediate",
+          "items": [
+            2040301
+          ]
+        },
+        {
+          "label": "Earring STR Scroll: Lesser",
+          "items": [
+            2040300
+          ]
+        },
+        {
+          "label": "Gloves Attack Scroll: Greater",
+          "items": [
+            2040802
+          ]
+        },
+        {
+          "label": "Gloves Attack Scroll: Intermediate",
+          "items": [
+            2040801
+          ]
+        },
+        {
+          "label": "Gloves Attack Scroll: Lesser",
+          "items": [
+            2040800
+          ]
+        },
+        {
+          "label": "Gloves Crit. Rate Scroll: Chaos",
+          "items": [
+            2040815
+          ]
+        },
+        {
+          "label": "Gloves Crit. Rate Scroll: Greater",
+          "items": [
+            2040814
+          ]
+        },
+        {
+          "label": "Gloves Crit. Rate Scroll: Intermediate",
+          "items": [
+            2040813
+          ]
+        },
+        {
+          "label": "Gloves Crit. Rate Scroll: Lesser",
+          "items": [
+            2040812
+          ]
+        },
+        {
+          "label": "Gloves Magic Attack Scroll: Greater",
+          "items": [
+            2040806
+          ]
+        },
+        {
+          "label": "Gloves Magic Attack Scroll: Intermediate",
+          "items": [
+            2040805
+          ]
+        },
+        {
+          "label": "One-Handed Axe Attack Scroll: Greater",
+          "items": [
+            2043102
+          ]
+        },
+        {
+          "label": "One-Handed Axe Attack Scroll: Intermediate",
+          "items": [
+            2043101
+          ]
+        },
+        {
+          "label": "One-Handed Blunt Weapon Attack Scroll: Greater",
+          "items": [
+            2043202
+          ]
+        },
+        {
+          "label": "One-Handed Blunt Weapon Attack Scroll: Intermediate",
+          "items": [
+            2043201
+          ]
+        },
+        {
+          "label": "One-Handed Sword Attack Scroll: Chaos",
+          "items": [
+            2043003
+          ]
+        },
+        {
+          "label": "One-Handed Sword Attack Scroll: Greater",
+          "items": [
+            2043002
+          ]
+        },
+        {
+          "label": "One-Handed Sword Attack Scroll: Intermediate",
+          "items": [
+            2043001
+          ]
+        },
+        {
+          "label": "Overall Armor DEX Scroll: Greater",
+          "items": [
+            2040510
+          ]
+        },
+        {
+          "label": "Overall Armor DEX Scroll: Intermediate",
+          "items": [
+            2040509
+          ]
+        },
+        {
+          "label": "Overall Armor INT Scroll: Greater",
+          "items": [
+            2040514
+          ]
+        },
+        {
+          "label": "Overall Armor INT Scroll: Intermediate",
+          "items": [
+            2040513
+          ]
+        },
+        {
+          "label": "Overall Armor LUK Scroll: Greater",
+          "items": [
+            2040518
+          ]
+        },
+        {
+          "label": "Overall Armor LUK Scroll: Intermediate",
+          "items": [
+            2040517
+          ]
+        },
+        {
+          "label": "Overall Armor STR Scroll: Greater",
+          "items": [
+            2040506
+          ]
+        },
+        {
+          "label": "Overall Armor STR Scroll: Intermediate",
+          "items": [
+            2040505
+          ]
+        },
+        {
+          "label": "Overall Armor STR Scroll: Lesser",
+          "items": [
+            2040504
+          ]
+        },
+        {
+          "label": "Polearm Attack Scroll: Greater",
+          "items": [
+            2044402
+          ]
+        },
+        {
+          "label": "Polearm Attack Scroll: Intermediate",
+          "items": [
+            2044401
+          ]
+        },
+        {
+          "label": "Polearm Attack Scroll: Lesser",
+          "items": [
+            2044400
+          ]
+        },
+        {
+          "label": "Spear Attack Scroll: Greater",
+          "items": [
+            2044302
+          ]
+        },
+        {
+          "label": "Spear Attack Scroll: Intermediate",
+          "items": [
+            2044301
+          ]
+        },
+        {
+          "label": "Staff Magic Attack Scroll: Greater",
+          "items": [
+            2043802
+          ]
+        },
+        {
+          "label": "Staff Magic Attack Scroll: Intermediate",
+          "items": [
+            2043801
+          ]
+        },
+        {
+          "label": "Two-handed Axe Attack Scroll: Greater",
+          "items": [
+            2044102
+          ]
+        },
+        {
+          "label": "Two-handed Axe Attack Scroll: Intermediate",
+          "items": [
+            2044101
+          ]
+        },
+        {
+          "label": "Two-handed Blunt Weapon Attack Scroll: Greater",
+          "items": [
+            2044202
+          ]
+        },
+        {
+          "label": "Two-handed Blunt Weapon Attack Scroll: Intermediate",
+          "items": [
+            2044201
+          ]
+        },
+        {
+          "label": "Two-handed Sword Attack Scroll: Greater",
+          "items": [
+            2044002
+          ]
+        },
+        {
+          "label": "Two-handed Sword Attack Scroll: Intermediate",
+          "items": [
+            2044001
+          ]
+        },
+        {
+          "label": "Wand Magic Attack Scroll: Greater",
+          "items": [
+            2043702
+          ]
+        },
+        {
+          "label": "Wand Magic Attack Scroll: Intermediate",
+          "items": [
+            2043701
+          ]
+        },
+        {
+          "label": "Wand Magic Attack Scroll: Lesser",
+          "items": [
+            2043700
+          ]
+        }
+      ]
+    },
+    {
+      "key": "nx-shop",
+      "name": "NX shop items",
+      "description": "Cash Shop items bought for NX and resold for mesos (data/nx-shop.json). Rises when NX buys more mesos.",
+      "source": "nx-shop"
+    },
+    {
+      "key": "nx-100",
+      "name": "NX 100",
+      "description": "The 100 most valuable Mystery Fashion Crate rewards each day. The value is their meso total; the level compares each day's top 100 with the same items the day before, so new crates don't make it jump.",
+      "source": "nx-100"
+    },
+    {
+      "key": "weapons",
+      "name": "Level 50 weapons",
+      "description": "Every level 50 weapon, clean copies. Item pages break prices down by attack roll.",
+      "components": [
+        {
+          "label": "Olympus (clean)",
+          "items": [
+            1452007
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Blood Slain (clean)",
+          "items": [
+            1472019
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Dark Slain (clean)",
+          "items": [
+            1472021
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Sapphire Slain (clean)",
+          "items": [
+            1472020
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Steel Slain (clean)",
+          "items": [
+            1472018
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Rower (clean)",
+          "items": [
+            1462007
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Sai (clean)",
+          "items": [
+            1332016
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Shinkita (clean)",
+          "items": [
+            1332015
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Buck (clean)",
+          "items": [
+            1312008
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Black Tube (clean)",
+          "items": [
+            1322021
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Knuckle Mace (clean)",
+          "items": [
+            1322017
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Jeweled Katar (clean)",
+          "items": [
+            1302015
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "The Nine Dragons (clean)",
+          "items": [
+            1442007
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Serpent's Tongue (clean)",
+          "items": [
+            1432006
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "The Rising (clean)",
+          "items": [
+            1412007
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Golden Mole (clean)",
+          "items": [
+            1422007
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Lion's Fang (clean)",
+          "items": [
+            1402008
+          ],
+          "grade": "clean"
+        },
+        {
+          "label": "Cromi (clean)",
+          "items": [
+            1372007
+          ],
+          "grade": "clean"
+        }
+      ]
+    },
+    {
+      "key": "gloves",
+      "name": "Gloves",
+      "description": "Best-in-slot gloves: Work Gloves by crit rate (1 is the base, 2 is preferred for scrolling) and attack, plus other gloves by weapon or magic attack.",
+      "components": [
+        {
+          "label": "Work Gloves · 1 crit (clean)",
+          "items": [
+            1082000
+          ],
+          "grade": "clean",
+          "stats": {
+            "crit_rate": [
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · 2 crit (clean)",
+          "items": [
+            1082000
+          ],
+          "grade": "clean",
+          "stats": {
+            "crit_rate": [
+              2,
+              null
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · 2 crit + ATT 1–4",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "crit_rate": [
+              2,
+              null
+            ],
+            "watk": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · 2 crit + ATT 5–9",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "crit_rate": [
+              2,
+              null
+            ],
+            "watk": [
+              5,
+              9
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · 2 crit + ATT 10+",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "crit_rate": [
+              2,
+              null
+            ],
+            "watk": [
+              10,
+              null
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · 1 crit + ATT 1–4",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "crit_rate": [
+              1,
+              1
+            ],
+            "watk": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · 1 crit + ATT 5–9",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "crit_rate": [
+              1,
+              1
+            ],
+            "watk": [
+              5,
+              9
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · 1 crit + ATT 10+",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "crit_rate": [
+              1,
+              1
+            ],
+            "watk": [
+              10,
+              null
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · M.ATT 1–4",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "matk": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · M.ATT 5–9",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "matk": [
+              5,
+              9
+            ]
+          }
+        },
+        {
+          "label": "Work Gloves · M.ATT 10+",
+          "items": [
+            1082000
+          ],
+          "stats": {
+            "matk": [
+              10,
+              null
+            ]
+          }
+        },
+        {
+          "label": "Warrior, archer & thief gloves · ATT 1–4",
+          "match": {
+            "category": "Gloves",
+            "jobs": [
+              1,
+              4,
+              8
+            ]
+          },
+          "stats": {
+            "watk": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "label": "Warrior, archer & thief gloves · ATT 5–9",
+          "match": {
+            "category": "Gloves",
+            "jobs": [
+              1,
+              4,
+              8
+            ]
+          },
+          "stats": {
+            "watk": [
+              5,
+              9
+            ]
+          }
+        },
+        {
+          "label": "Warrior, archer & thief gloves · ATT 10+",
+          "match": {
+            "category": "Gloves",
+            "jobs": [
+              1,
+              4,
+              8
+            ]
+          },
+          "stats": {
+            "watk": [
+              10,
+              null
+            ]
+          }
+        },
+        {
+          "label": "Magician gloves · M.ATT 1–4",
+          "match": {
+            "category": "Gloves",
+            "jobs": [
+              2
+            ]
+          },
+          "stats": {
+            "matk": [
+              1,
+              4
+            ]
+          }
+        },
+        {
+          "label": "Magician gloves · M.ATT 5–9",
+          "match": {
+            "category": "Gloves",
+            "jobs": [
+              2
+            ]
+          },
+          "stats": {
+            "matk": [
+              5,
+              9
+            ]
+          }
+        },
+        {
+          "label": "Magician gloves · M.ATT 10+",
+          "match": {
+            "category": "Gloves",
+            "jobs": [
+              2
+            ]
+          },
+          "stats": {
+            "matk": [
+              10,
+              null
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "crafting",
+      "name": "Crafting materials",
+      "description": "Screws, monster materials, processed materials, and ores with their refined ingots and jewels.",
+      "components": [
+        {
+          "label": "Screw",
+          "items": [
+            4003000
+          ]
+        },
+        {
+          "label": "Leather",
+          "items": [
+            4000049
+          ]
+        },
+        {
+          "label": "Animal Fur Bundle",
+          "items": [
+            4000062
+          ]
+        },
+        {
+          "label": "Iron Hog's Metal Hoof",
+          "items": [
+            4000023
+          ]
+        },
+        {
+          "label": "Fragment of Magic",
+          "items": [
+            4000063
+          ]
+        },
+        {
+          "label": "Tablecloth",
+          "items": [
+            4000028
+          ]
+        },
+        {
+          "label": "Processed Leather",
+          "items": [
+            4003006
+          ]
+        },
+        {
+          "label": "Processed Parchment",
+          "items": [
+            4003009
+          ]
+        },
+        {
+          "label": "Processed Wood",
+          "items": [
+            4003001
+          ]
+        },
+        {
+          "label": "Processed Cloth",
+          "items": [
+            4003008
+          ]
+        },
+        {
+          "label": "Bronze Ore",
+          "items": [
+            4010000
+          ]
+        },
+        {
+          "label": "Iron Ore",
+          "items": [
+            4010001
+          ]
+        },
+        {
+          "label": "Mithril Ore",
+          "items": [
+            4010002
+          ]
+        },
+        {
+          "label": "Adamantium Ore",
+          "items": [
+            4010003
+          ]
+        },
+        {
+          "label": "Silver Ore",
+          "items": [
+            4010004
+          ]
+        },
+        {
+          "label": "Orihalcon Ore",
+          "items": [
+            4010005
+          ]
+        },
+        {
+          "label": "Gold Ore",
+          "items": [
+            4010006
+          ]
+        },
+        {
+          "label": "Bronze Ingot",
+          "items": [
+            4010100
+          ]
+        },
+        {
+          "label": "Iron Ingot",
+          "items": [
+            4010101
+          ]
+        },
+        {
+          "label": "Mithril Ingot",
+          "items": [
+            4010102
+          ]
+        },
+        {
+          "label": "Adamantium Ingot",
+          "items": [
+            4010103
+          ]
+        },
+        {
+          "label": "Silver Ingot",
+          "items": [
+            4010104
+          ]
+        },
+        {
+          "label": "Orihalcon Ingot",
+          "items": [
+            4010105
+          ]
+        },
+        {
+          "label": "Gold Ingot",
+          "items": [
+            4010106
+          ]
+        },
+        {
+          "label": "Garnet Ore",
+          "items": [
+            4020000
+          ]
+        },
+        {
+          "label": "Amethyst Ore",
+          "items": [
+            4020001
+          ]
+        },
+        {
+          "label": "Aquamarine Ore",
+          "items": [
+            4020002
+          ]
+        },
+        {
+          "label": "Emerald Ore",
+          "items": [
+            4020003
+          ]
+        },
+        {
+          "label": "Opal Ore",
+          "items": [
+            4020004
+          ]
+        },
+        {
+          "label": "Sapphire Ore",
+          "items": [
+            4020005
+          ]
+        },
+        {
+          "label": "Topaz Ore",
+          "items": [
+            4020006
+          ]
+        },
+        {
+          "label": "Diamond Ore",
+          "items": [
+            4020007
+          ]
+        },
+        {
+          "label": "Black Crystal Ore",
+          "items": [
+            4020008
+          ]
+        },
+        {
+          "label": "Garnet",
+          "items": [
+            4020100
+          ]
+        },
+        {
+          "label": "Amethyst",
+          "items": [
+            4020101
+          ]
+        },
+        {
+          "label": "Aquamarine",
+          "items": [
+            4020102
+          ]
+        },
+        {
+          "label": "Emerald",
+          "items": [
+            4020103
+          ]
+        },
+        {
+          "label": "Opal",
+          "items": [
+            4020104
+          ]
+        },
+        {
+          "label": "Sapphire",
+          "items": [
+            4020105
+          ]
+        },
+        {
+          "label": "Topaz",
+          "items": [
+            4020106
+          ]
+        },
+        {
+          "label": "Diamond",
+          "items": [
+            4020107
+          ]
+        },
+        {
+          "label": "Black Crystal",
+          "items": [
+            4020108
+          ]
+        },
+        {
+          "label": "Moon Rock",
+          "items": [
+            4010107
+          ]
+        },
+        {
+          "label": "Star Rock",
+          "items": [
+            4020109
+          ]
+        }
+      ]
+    },
+    {
+      "key": "etc-drops",
+      "name": "Top ETC drops",
+      "description": "The most-traded ETC items by meso volume: boss drops, crafting catalysts and quest items.",
+      "components": [
+        {
+          "label": "Mushmom Spore",
+          "items": [
+            4000048
+          ]
+        },
+        {
+          "label": "Scroll Crafting Catalyst",
+          "items": [
+            4130003
+          ]
+        },
+        {
+          "label": "Armor Crafting Catalyst",
+          "items": [
+            4130002
+          ]
+        },
+        {
+          "label": "Two-Handed Weapon Crafting Catalyst",
+          "items": [
+            4130001
+          ]
+        },
+        {
+          "label": "One-Handed Weapon Crafting Catalyst",
+          "items": [
+            4130000
+          ]
+        },
+        {
+          "label": "Arwen's Glass Shoe",
+          "items": [
+            4001000
+          ]
+        },
+        {
+          "label": "Ancient Scroll",
+          "items": [
+            4001007
+          ]
+        },
+        {
+          "label": "Flaming Feather",
+          "items": [
+            4001008
+          ]
+        },
+        {
+          "label": "Fairy Wing",
+          "items": [
+            4003005
+          ]
+        },
+        {
+          "label": "Piece of Ice",
+          "items": [
+            4003004
+          ]
+        },
+        {
+          "label": "Dragon Skin",
+          "items": [
+            4000050
+          ]
+        },
+        {
+          "label": "Blackbull's Deed to the Land",
+          "items": [
+            4001006
+          ]
+        },
+        {
+          "label": "Rotten Mushmom Cap",
+          "items": [
+            4000065
+          ]
+        },
+        {
+          "label": "Cursed Doll",
+          "items": [
+            4000033
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -113,6 +113,13 @@
       "when": 1797169204109,
       "tag": "0015_cosmetics",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797268362970,
+      "tag": "0016_market_indices",
+      "breakpoints": true
     }
   ]
 }
