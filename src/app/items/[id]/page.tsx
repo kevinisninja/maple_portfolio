@@ -18,7 +18,7 @@ import { restoreItem } from "@/app/actions";
 import { describeRoll, getMarketState, getPriceData, groupRolls, parseRollFilter, searchRolls, type MarketView } from "@/lib/market/queries";
 import { priceStatsFor } from "@/lib/market/price-stats";
 import { canViewMarketDetail } from "@/lib/access";
-import { PriceDataTable, RollSearch } from "@/components/market-detail";
+import { PriceDataTable } from "@/components/market-detail";
 import { EquipPriceChart } from "@/components/equip-price-chart";
 import { CHART_DAYS, getEquipCharts } from "@/lib/market/roll-chart";
 import { refreshIfStale } from "@/lib/market/sync";
@@ -147,21 +147,26 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
           </section>
         )}
 
-        {priceData && <PriceDataTable rows={priceData} gear={isGearWithSlots} />}
-
-        {detail && isGearWithSlots && (
-          <RollSearch
-            action={`/items/${it.id}`}
-            hidden={serverParam ? { server: serverParam } : {}}
-            filter={rollFilter}
-            daily={rolls?.daily ?? []}
-            matches={rolls?.matches ?? []}
-            totalSales={rolls?.totalSales ?? 0}
-            searched={searched}
-            fields={priceStats}
+        {priceData && (
+          <PriceDataTable
+            rows={priceData}
+            gear={isGearWithSlots}
+            search={
+              isGearWithSlots
+                ? {
+                    action: `/items/${it.id}`,
+                    hidden: serverParam ? { server: serverParam } : {},
+                    filter: rollFilter,
+                    fields: priceStats,
+                    searched,
+                    daily: rolls?.daily ?? [],
+                    matches: rolls?.matches ?? [],
+                    totalSales: rolls?.totalSales ?? 0,
+                  }
+                : undefined
+            }
           />
         )}
-
       </div>
 
       <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
