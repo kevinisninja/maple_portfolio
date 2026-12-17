@@ -15,11 +15,12 @@ import { PortfolioHero } from "@/components/portfolio-hero";
 import { RemoveItemButton } from "@/components/remove-item-button";
 import { isAdmin } from "@/lib/auth";
 import { restoreItem } from "@/app/actions";
-import { describeRoll, getMarketState, getPriceData, groupRolls, parseRollFilter, searchRolls, type MarketView } from "@/lib/market/queries";
+import { describeRoll, getMarketState, getPriceData, getSaleLog, groupRolls, type MarketView } from "@/lib/market/queries";
 import { priceStatsFor } from "@/lib/market/price-stats";
 import { getLiveListings } from "@/lib/market/listings";
 import { canViewMarketDetail } from "@/lib/access";
 import { PriceDataTable } from "@/components/market-detail";
+import { GearSales } from "@/components/gear-sales";
 import { EquipPriceChart } from "@/components/equip-price-chart";
 import { CHART_DAYS, getEquipCharts } from "@/lib/market/roll-chart";
 import { refreshIfStale } from "@/lib/market/sync";
@@ -65,15 +66,14 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
   const isGearWithSlots = (it.stats?.tuc ?? 0) > 0;
   // Market detail: per-day sources and volume, and equipment roll search.
   const detail = canViewMarketDetail(user);
-  // Wands, staffs…: only the stats that set the price are searched and grouped by.
+  // Wands, staffs…: only the stats that set the price are filtered and grouped by.
   const priceStats = isGearWithSlots ? priceStatsFor(it.category) : null;
-  const rollFilter = parseRollFilter(sp, priceStats);
-  const searched = Object.keys(rollFilter.min).length + Object.keys(rollFilter.max).length > 0;
   const rollChart = isGearWithSlots ? (await getEquipCharts(server, [it.id])).get(it.id) : undefined;
-  const [priceData, rolls, live] = detail
+  // Equipment: its sales with stats and live listings, filtered in the browser; other items: per-day price data.
+  const [priceData, saleLog, live] = detail
     ? await Promise.all([
-        getPriceData(it.id, server),
-        isGearWithSlots && searched ? searchRolls(it.id, server, rollFilter, { keys: priceStats }) : null,
+        isGearWithSlots ? null : getPriceData(it.id, server),
+        isGearWithSlots ? getSaleLog(it.id, server) : null,
         isGearWithSlots && it.gameId != null ? getLiveListings(server, it.gameId) : undefined,
       ])
     : [null, null, undefined];
@@ -149,27 +149,8 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
           </section>
         )}
 
-        {priceData && (
-          <PriceDataTable
-            rows={priceData}
-            gear={isGearWithSlots}
-            live={live}
-            search={
-              isGearWithSlots
-                ? {
-                    action: `/items/${it.id}`,
-                    hidden: serverParam ? { server: serverParam } : {},
-                    filter: rollFilter,
-                    fields: priceStats,
-                    searched,
-                    daily: rolls?.daily ?? [],
-                    matches: rolls?.matches ?? [],
-                    totalSales: rolls?.totalSales ?? 0,
-                  }
-                : undefined
-            }
-          />
-        )}
+        {priceData && <PriceDataTable rows={priceData} />}
+        {saleLog && <GearSales sales={saleLog} live={live} fields={priceStats} />}
       </div>
 
       <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">

@@ -3,7 +3,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { RollSummary } from "@/db/schema";
 import type { Server } from "@/lib/servers";
-import { projectStats } from "./price-stats";
+import { projectStats, weightedMedian } from "./price-stats";
+
+export { ROLL_STATS, describeRoll, weightedMedian } from "./price-stats";
 
 export type MarketView = typeof schema.marketState.$inferSelect & {
   /** Listings at the hourly reading closest to 24 hours ago (at least 20h old), if any. */
@@ -33,34 +35,6 @@ export async function getMarketState(itemId: number, server: Server): Promise<Ma
     listingsDayAgo: e?.listings_day_ago == null ? null : Number(e.listings_day_ago),
     listingHistoryFrom: e?.listing_from ?? null,
   };
-}
-
-/** Stat keys as mesos.watch names them, in display order, with our labels. */
-export const ROLL_STATS: [string, string][] = [
-  ["watk", "ATT"],
-  ["matk", "M.ATT"],
-  ["str", "STR"],
-  ["dex", "DEX"],
-  ["int", "INT"],
-  ["luk", "LUK"],
-  ["crit_rate", "Crit"],
-  ["crit_damage", "Crit dmg"],
-  ["acc", "Acc"],
-  ["avoid", "Avoid"],
-  ["speed", "Speed"],
-  ["jump", "Jump"],
-  ["hp", "HP"],
-  ["mp", "MP"],
-  ["wdef", "W.DEF"],
-  ["mdef", "M.DEF"],
-];
-
-/** "ATT 67 · STR 3 · 5 slots" */
-export function describeRoll(stats: Record<string, number> | null): string {
-  if (!stats) return "No stats";
-  const parts = ROLL_STATS.filter(([k]) => stats[k]).map(([k, label]) => `${label} ${stats[k]}`);
-  parts.push(`${stats.slots ?? 0} slot${stats.slots === 1 ? "" : "s"}`);
-  return parts.join(" · ");
 }
 
 /**
@@ -136,76 +110,17 @@ export async function getPriceData(itemId: number, server: Server, limit = 180):
   }));
 }
 
-/** Stats a roll search can filter on (mesos.watch keys), plus slots left. */
-export const ROLL_FILTER_KEYS = [...ROLL_STATS.map(([k]) => k), "slots"];
+/** One stored day of one copy's sales (sale_roll_day): exact stats; one sale, or several alike that day. */
+export type SaleLogRow = { day: string; stats: Record<string, number>; sales: number; median: number; low: number; high: number };
 
-export type RollFilter = { min: Record<string, number>; max: Record<string, number> };
-
-/** Parse ?min_watk=60&max_slots=7 style params into a filter, keeping only `keys` (see priceStatsFor) when given. */
-export function parseRollFilter(params: Record<string, string | string[] | undefined>, keys?: string[] | null): RollFilter {
-  const f: RollFilter = { min: {}, max: {} };
-  for (const k of keys ?? ROLL_FILTER_KEYS) {
-    for (const bound of ["min", "max"] as const) {
-      const raw = params[`${bound}_${k}`];
-      const v = Number(Array.isArray(raw) ? raw[0] : raw);
-      if (raw != null && raw !== "" && Number.isFinite(v)) f[bound][k] = v;
-    }
-  }
-  return f;
-}
-
-export type RollDay = { day: string; sales: number; median: number; low: number; high: number };
-export type RollMatch = { stats: Record<string, number>; grade: string; sales: number; median: number; lastDay: string };
-
-/** Weighted median of per-group medians (weights = sales): a close stand-in for the median of the combined sales. */
-export function weightedMedian(groups: { median: number; sales: number }[]): number {
-  const sorted = [...groups].sort((a, b) => a.median - b.median);
-  const total = sorted.reduce((s, g) => s + g.sales, 0);
-  let acc = 0;
-  for (const g of sorted) {
-    acc += g.sales;
-    if (acc * 2 >= total) return g.median;
-  }
-  return sorted[sorted.length - 1]?.median ?? 0;
-}
-
-/**
- * Equipment sales matching a stat filter, over the last `days`: per day (sales,
- * median, low, high) and the matching copies overall. With `keys` (see
- * priceStatsFor), copies alike in those stats count as one copy.
- */
-export async function searchRolls(itemId: number, server: Server, filter: RollFilter, { days = 90, keys = null }: { days?: number; keys?: string[] | null } = {}) {
-  const conds = [sql`item_id = ${itemId}`, sql`server = ${server}`, sql`day >= current_date - ${days}::int`];
-  for (const [k, v] of Object.entries(filter.min)) conds.push(sql`coalesce((stats ->> ${k})::int, 0) >= ${v}`);
-  for (const [k, v] of Object.entries(filter.max)) conds.push(sql`coalesce((stats ->> ${k})::int, 0) <= ${v}`);
-  const res = await db.execute<{ day: string; roll_key: string; stats: Record<string, number>; grade: string; sales: number; median: number; low: number; high: number }>(sql`
-    SELECT day::text AS day, roll_key, stats, grade, sales, median::float8 AS median, low::float8 AS low, high::float8 AS high
-    FROM sale_roll_day WHERE ${sql.join(conds, sql` AND `)}
-    ORDER BY day DESC
+/** Equipment: every copy sold over the last `days`, newest first (at most `limit` rows). */
+export async function getSaleLog(itemId: number, server: Server, { days = 90, limit = 5000 } = {}): Promise<SaleLogRow[]> {
+  const res = await db.execute<{ day: string; stats: Record<string, number>; sales: number; median: number; low: number; high: number }>(sql`
+    SELECT day::text AS day, stats, sales, median::float8 AS median, low::float8 AS low, high::float8 AS high
+    FROM sale_roll_day
+    WHERE item_id = ${itemId} AND server = ${server} AND day >= current_date - ${days}::int
+    ORDER BY day DESC, median DESC
+    LIMIT ${limit}
   `);
-  const byDay = new Map<string, typeof res.rows>();
-  const byRoll = new Map<string, typeof res.rows>();
-  for (const r of res.rows) {
-    byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
-    const k = keys ? JSON.stringify(projectStats(r.stats, keys)) : r.roll_key;
-    byRoll.set(k, [...(byRoll.get(k) ?? []), r]);
-  }
-  const daily: RollDay[] = [...byDay].map(([day, rows]) => ({
-    day,
-    sales: rows.reduce((s, r) => s + Number(r.sales), 0),
-    median: weightedMedian(rows.map((r) => ({ median: Number(r.median), sales: Number(r.sales) }))),
-    low: Math.min(...rows.map((r) => Number(r.low))),
-    high: Math.max(...rows.map((r) => Number(r.high))),
-  }));
-  const matches: RollMatch[] = [...byRoll.values()]
-    .map((rows) => ({
-      stats: projectStats(rows[0].stats, keys) ?? {},
-      grade: rows[0].grade,
-      sales: rows.reduce((s, r) => s + Number(r.sales), 0),
-      median: weightedMedian(rows.map((r) => ({ median: Number(r.median), sales: Number(r.sales) }))),
-      lastDay: rows[0].day,
-    }))
-    .sort((a, b) => b.sales - a.sales)
-    .slice(0, 20);
-  return { daily, matches, totalSales: daily.reduce((s, d) => s + d.sales, 0) };
+  return res.rows.map((r) => ({ day: r.day, stats: r.stats, sales: Number(r.sales), median: Number(r.median), low: Number(r.low), high: Number(r.high) }));
 }

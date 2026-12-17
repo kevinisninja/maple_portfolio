@@ -4,7 +4,6 @@ import { db } from "@/db";
 import type { Server } from "@/lib/servers";
 import { MesosWatch, type Listing } from "./client";
 import { DAILY_RESERVE } from "./sync";
-import type { RollFilter } from "./queries";
 
 /**
  * Admin item pages: what's listed now, with each copy's stats (one market call,
@@ -35,10 +34,4 @@ export async function getLiveListings(server: Server, gameId: number): Promise<L
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
-}
-
-/** Whether a copy's stats fall inside a roll filter (a missing stat is 0). */
-export function matchesFilter(stats: Record<string, number> | null, f: RollFilter): boolean {
-  const v = (k: string) => stats?.[k] ?? 0;
-  return Object.entries(f.min).every(([k, x]) => v(k) >= x) && Object.entries(f.max).every(([k, x]) => v(k) <= x);
 }
