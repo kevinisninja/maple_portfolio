@@ -16,7 +16,8 @@ import { AddHoldingForm } from "@/components/holding-forms";
 import { RemoveItemButton } from "@/components/remove-item-button";
 import { isAdmin } from "@/lib/auth";
 import { restoreItem } from "@/app/actions";
-import { describeRoll, getMarketState, getPriceData, parseRollFilter, searchRolls, type MarketView } from "@/lib/market/queries";
+import { describeRoll, getMarketState, getPriceData, groupRolls, parseRollFilter, searchRolls, type MarketView } from "@/lib/market/queries";
+import { priceStatsFor } from "@/lib/market/price-stats";
 import { canViewMarketDetail } from "@/lib/access";
 import { PriceDataTable, RollSearch } from "@/components/market-detail";
 import { EquipPriceChart } from "@/components/equip-price-chart";
@@ -64,13 +65,15 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
   const isGearWithSlots = (it.stats?.tuc ?? 0) > 0;
   // Market detail: per-day sources and volume, and equipment roll search.
   const detail = canViewMarketDetail(user);
-  const rollFilter = parseRollFilter(sp);
+  // Wands, staffs…: only the stats that set the price are searched and grouped by.
+  const priceStats = isGearWithSlots ? priceStatsFor(it.category) : null;
+  const rollFilter = parseRollFilter(sp, priceStats);
   const searched = Object.keys(rollFilter.min).length + Object.keys(rollFilter.max).length > 0;
   const rollChart = isGearWithSlots ? (await getEquipCharts(server, [it.id])).get(it.id) : undefined;
   const [priceData, rolls] = detail
     ? await Promise.all([
         getPriceData(it.id, server),
-        isGearWithSlots && searched ? searchRolls(it.id, server, rollFilter) : null,
+        isGearWithSlots && searched ? searchRolls(it.id, server, rollFilter, { keys: priceStats }) : null,
       ])
     : [null, null];
   const current = prices.get(it.id);
@@ -131,7 +134,7 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
           <div className="card text-sm text-[var(--muted)]">No price on {SERVER_LABELS[server]} yet.</div>
         )}
 
-        {market && <MarketSection market={market} gear={isGearWithSlots} />}
+        {market && <MarketSection market={market} gear={isGearWithSlots} priceStats={priceStats} />}
 
         {rollChart && (
           <section className="space-y-2">
@@ -156,6 +159,7 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
             matches={rolls?.matches ?? []}
             totalSales={rolls?.totalSales ?? 0}
             searched={searched}
+            fields={priceStats}
           />
         )}
 
@@ -258,7 +262,7 @@ function span(seconds: number | null): string {
 }
 
 /** How the price was found, plus the live listing view and (equipment) prices by roll. */
-function MarketSection({ market, gear }: { market: MarketView; gear: boolean }) {
+function MarketSection({ market, gear, priceStats }: { market: MarketView; gear: boolean; priceStats: string[] | null }) {
   const cells: { label: string; value: number | null; note?: string; listings?: boolean }[] = [
     {
       label: gear ? "Recent sales · clean" : "Recent sales",
@@ -269,7 +273,7 @@ function MarketSection({ market, gear }: { market: MarketView; gear: boolean }) 
     { label: "Lowest listing", value: market.lowest, listings: true },
     ...(!gear ? [{ label: "7-day median", value: market.median7d, note: market.sales7d != null ? `${market.sales7d.toLocaleString()} sales` : undefined }] : []),
   ];
-  const rolls = market.rolls ?? [];
+  const rolls = groupRolls(market.rolls ?? [], priceStats);
   return (
     <section className="space-y-4">
       <div className="flex items-baseline justify-between">

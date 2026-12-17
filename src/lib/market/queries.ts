@@ -1,7 +1,9 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import type { RollSummary } from "@/db/schema";
 import type { Server } from "@/lib/servers";
+import { projectStats } from "./price-stats";
 
 export type MarketView = typeof schema.marketState.$inferSelect & {
   /** Listings at the hourly reading closest to 24 hours ago (at least 20h old), if any. */
@@ -61,6 +63,28 @@ export function describeRoll(stats: Record<string, number> | null): string {
   return parts.join(" · ");
 }
 
+/**
+ * Stored "recent sales by roll" regrouped by `keys` (see priceStatsFor): copies alike
+ * in those stats become one row, its median the sales-weighted median of the rows merged.
+ */
+export function groupRolls(rolls: RollSummary[], keys: string[] | null): RollSummary[] {
+  if (!keys) return rolls;
+  const groups = new Map<string, RollSummary[]>();
+  for (const r of rolls) {
+    const k = JSON.stringify(projectStats(r.stats, keys));
+    groups.set(k, [...(groups.get(k) ?? []), r]);
+  }
+  return [...groups.values()]
+    .map((g) => ({
+      stats: projectStats(g[0].stats, keys),
+      grade: g[0].grade,
+      sales: g.reduce((s, r) => s + r.sales, 0),
+      median: weightedMedian(g),
+      lastAt: Math.max(...g.map((r) => r.lastAt)),
+    }))
+    .sort((a, b) => b.sales - a.sales || b.lastAt - a.lastAt);
+}
+
 /* ───────────── Market detail (see canViewMarketDetail) ───────────── */
 
 export const SOURCE_LABELS: Record<string, string> = {
@@ -117,10 +141,10 @@ export const ROLL_FILTER_KEYS = [...ROLL_STATS.map(([k]) => k), "slots"];
 
 export type RollFilter = { min: Record<string, number>; max: Record<string, number> };
 
-/** Parse ?min_watk=60&max_slots=7 style params into a filter. */
-export function parseRollFilter(params: Record<string, string | string[] | undefined>): RollFilter {
+/** Parse ?min_watk=60&max_slots=7 style params into a filter, keeping only `keys` (see priceStatsFor) when given. */
+export function parseRollFilter(params: Record<string, string | string[] | undefined>, keys?: string[] | null): RollFilter {
   const f: RollFilter = { min: {}, max: {} };
-  for (const k of ROLL_FILTER_KEYS) {
+  for (const k of keys ?? ROLL_FILTER_KEYS) {
     for (const bound of ["min", "max"] as const) {
       const raw = params[`${bound}_${k}`];
       const v = Number(Array.isArray(raw) ? raw[0] : raw);
@@ -147,9 +171,10 @@ export function weightedMedian(groups: { median: number; sales: number }[]): num
 
 /**
  * Equipment sales matching a stat filter, over the last `days`: per day (sales,
- * median, low, high) and the matching copies overall.
+ * median, low, high) and the matching copies overall. With `keys` (see
+ * priceStatsFor), copies alike in those stats count as one copy.
  */
-export async function searchRolls(itemId: number, server: Server, filter: RollFilter, days = 90) {
+export async function searchRolls(itemId: number, server: Server, filter: RollFilter, { days = 90, keys = null }: { days?: number; keys?: string[] | null } = {}) {
   const conds = [sql`item_id = ${itemId}`, sql`server = ${server}`, sql`day >= current_date - ${days}::int`];
   for (const [k, v] of Object.entries(filter.min)) conds.push(sql`coalesce((stats ->> ${k})::int, 0) >= ${v}`);
   for (const [k, v] of Object.entries(filter.max)) conds.push(sql`coalesce((stats ->> ${k})::int, 0) <= ${v}`);
@@ -162,7 +187,8 @@ export async function searchRolls(itemId: number, server: Server, filter: RollFi
   const byRoll = new Map<string, typeof res.rows>();
   for (const r of res.rows) {
     byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
-    byRoll.set(r.roll_key, [...(byRoll.get(r.roll_key) ?? []), r]);
+    const k = keys ? JSON.stringify(projectStats(r.stats, keys)) : r.roll_key;
+    byRoll.set(k, [...(byRoll.get(k) ?? []), r]);
   }
   const daily: RollDay[] = [...byDay].map(([day, rows]) => ({
     day,
@@ -173,7 +199,7 @@ export async function searchRolls(itemId: number, server: Server, filter: RollFi
   }));
   const matches: RollMatch[] = [...byRoll.values()]
     .map((rows) => ({
-      stats: rows[0].stats,
+      stats: projectStats(rows[0].stats, keys) ?? {},
       grade: rows[0].grade,
       sales: rows.reduce((s, r) => s + Number(r.sales), 0),
       median: weightedMedian(rows.map((r) => ({ median: Number(r.median), sales: Number(r.sales) }))),

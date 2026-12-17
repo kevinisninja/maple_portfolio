@@ -76,6 +76,7 @@ function GradeCell({ median, sales }: { median: number | null; sales: number | n
 }
 
 const FILTER_FIELDS: [string, string][] = [...ROLL_STATS.slice(0, 12), ["slots", "Slots left"]];
+const FIELD_LABELS = new Map<string, string>([...ROLL_STATS, ["slots", "Slots left"]]);
 
 /** Equipment: sales history of copies matching a stat filter (GET form on the item page). */
 export function RollSearch({
@@ -86,7 +87,10 @@ export function RollSearch({
   matches,
   totalSales,
   searched,
+  fields,
 }: {
+  /** The stats to offer (see priceStatsFor); the default set when null. */
+  fields?: string[] | null;
   action: string;
   hidden: Record<string, string>;
   filter: RollFilter;
@@ -95,6 +99,7 @@ export function RollSearch({
   totalSales: number;
   searched: boolean;
 }) {
+  const shown: [string, string][] = fields ? fields.map((k) => [k, FIELD_LABELS.get(k) ?? k]) : FILTER_FIELDS;
   return (
     <section className="space-y-3">
       <div className="flex items-baseline justify-between">
@@ -106,7 +111,7 @@ export function RollSearch({
           <input key={k} type="hidden" name={k} value={v} />
         ))}
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-          {FILTER_FIELDS.map(([k, label]) => (
+          {shown.map(([k, label]) => (
             <label key={k} className="text-xs">
               <span className="text-[var(--muted)]">{label}</span>
               <span className="mt-0.5 flex gap-1">
@@ -116,6 +121,11 @@ export function RollSearch({
             </label>
           ))}
         </div>
+        {fields && (
+          <p className="text-xs text-[var(--muted)]">
+            Only {shown.map(([, l]) => l).join(", ")} set this item&apos;s price: copies alike in those count as one, whatever else they rolled.
+          </p>
+        )}
         <div className="flex gap-2">
           <button className="btn-primary">Search</button>
           {searched && (

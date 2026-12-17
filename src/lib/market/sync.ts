@@ -7,6 +7,7 @@ import { todayUtc } from "@/lib/dates";
 import { crateGameIds, getCrateIndices, getTopIndex } from "@/lib/crates";
 import { refreshSnapshots } from "@/lib/portfolio";
 import { BudgetExhausted, MesosWatch, type PricesItem, type Sale } from "./client";
+import { priceStatsFor, projectStats } from "./price-stats";
 
 /**
  * The market job (every 15 minutes from cron-job.org; .github/workflows/market-sync.yml
@@ -385,7 +386,7 @@ export async function refreshIfStale(itemId: number, server: Server): Promise<bo
 
 /* ───────────── 3. Sales reads ───────────── */
 
-type SalesTarget = { item_id: number; server: Server; game_id: number; tuc: number; backfill_pages: number };
+type SalesTarget = { item_id: number; server: Server; game_id: number; tuc: number; backfill_pages: number; category?: string | null };
 type ReadTarget = SalesTarget & { newest_s: number | null; sales_7d: number | null };
 
 async function readDueSales(
@@ -405,7 +406,7 @@ async function readDueSales(
   `);
   const crates = crateGameIds();
   const due = await db.execute<ReadTarget>(sql`
-    SELECT m.item_id, m.server, i.game_id, coalesce((i.stats ->> 'tuc')::int, 0) AS tuc, m.backfill_pages,
+    SELECT m.item_id, m.server, i.game_id, coalesce((i.stats ->> 'tuc')::int, 0) AS tuc, m.backfill_pages, i.category,
       extract(epoch FROM m.newest_sale_at)::float8 AS newest_s, m.sales_7d
     FROM market_state m JOIN item i ON i.id = m.item_id
     WHERE i.feed_status = 'active' AND NOT i.hidden AND i.game_id IS NOT NULL AND m.next_due_at <= now()
@@ -582,7 +583,7 @@ async function ingestSales(t: SalesTarget, sales: Sale[], { recent, merge }: { r
   const scrolled = tuc > 0 ? recentOf("scrolled") : null;
   await db.execute(sql`
     UPDATE market_state SET recent_price = ${main?.price ?? null}, recent_scrolled = ${scrolled?.price ?? null},
-      recent_sales = ${main?.sales ?? null}, recent_span_s = ${main?.spanS ?? null}, rolls = ${JSON.stringify(rollsOf(recent, tuc))}::jsonb
+      recent_sales = ${main?.sales ?? null}, recent_span_s = ${main?.spanS ?? null}, rolls = ${JSON.stringify(rollsOf(recent, tuc, priceStatsFor(t.category)))}::jsonb
     WHERE item_id = ${t.item_id} AND server = ${t.server}
   `);
 }
@@ -628,12 +629,17 @@ async function ingestRolls(t: SalesTarget, sales: Sale[], tuc: number, merge: Me
   `);
 }
 
-/** Equipment only: the most common copies (identical stats) among these sales, with their median price. */
-function rollsOf(sales: Sale[], tuc: number): RollSummary[] {
+/**
+ * Equipment only: the most common copies (identical stats) among these sales, with
+ * their median price. With `keys` (see priceStatsFor), copies alike in those stats are one copy.
+ */
+function rollsOf(sales: Sale[], tuc: number, keys: string[] | null): RollSummary[] {
   if (!sales.some((s) => s.stats && Object.keys(s.stats).length)) return [];
   const groups = new Map<string, { stats: Record<string, number> | null; prices: number[]; lastAt: number; grade: Grade }>();
   for (const s of sales) {
-    const stats = s.stats ? Object.fromEntries(Object.entries(s.stats).filter(([, v]) => v).sort(([a], [b]) => a.localeCompare(b))) : null;
+    const stats = keys
+      ? projectStats(s.stats, keys)
+      : s.stats ? Object.fromEntries(Object.entries(s.stats).filter(([, v]) => v).sort(([a], [b]) => a.localeCompare(b))) : null;
     const key = JSON.stringify(stats);
     const g = groups.get(key) ?? { stats, prices: [], lastAt: s.sold_at, grade: gradeOf(s, tuc) };
     g.prices.push(s.unit_price);
