@@ -94,9 +94,11 @@ export function GearSales({
           {stats?.[k] ? stats[k] : k === "slots" ? 0 : <span className="text-[var(--muted)]">—</span>}
         </td>
       ))}
-      {hasOthers && <td className="px-2 py-1.5 text-xs text-[var(--muted)]">{others(stats, cols)}</td>}
+      {hasOthers && <td className="truncate px-2 py-1.5 text-xs text-[var(--muted)]">{others(stats, cols)}</td>}
     </>
   );
+
+  const span = cols.length + (hasOthers ? 4 : 3);
 
   const tabBtn = (key: "listed" | "sold", label: string, count: string) => (
     <button
@@ -137,23 +139,31 @@ export function GearSales({
           )}
         </div>
         <div className="max-h-[44rem] overflow-auto">
-        <table className="w-full text-sm">
+        <table className="w-full min-w-[40rem] table-fixed text-sm">
+          <colgroup>
+            <col className="w-28" />
+            {cols.map((k) => (
+              <col key={k} className="w-24" />
+            ))}
+            {hasOthers && <col />}
+            <col />
+            <col className="w-28" />
+          </colgroup>
           <thead className="sticky top-0 z-10 bg-[var(--card)] text-left text-xs text-[var(--muted)]">
             <tr>
-              {tab === "sold" && <th className="px-3 py-1.5 font-normal">Date (UTC)</th>}
               <th className="px-3 py-1.5 text-right font-normal">Price</th>
               {statHeaders}
               {hasOthers && <th className="px-2 py-1.5 font-normal">Other stats</th>}
-              {tab === "listed" && <th className="px-3 py-1.5 font-normal">Shop</th>}
-              {tab === "listed" && <th className="px-3 py-1.5 text-right font-normal">Listed</th>}
+              <th className="px-3 py-1.5 font-normal">{tab === "listed" ? "Shop" : "Sold"}</th>
+              <th className="px-3 py-1.5 text-right font-normal">{tab === "listed" ? "Listed" : "Date (UTC)"}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
             {tab === "listed" &&
               (live && "error" in live ? (
-                <Empty cols={cols.length + 4}>Listings unavailable ({live.error}).</Empty>
+                <Empty cols={span}>Listings unavailable ({live.error}).</Empty>
               ) : listed.length === 0 ? (
-                <Empty cols={cols.length + 4}>{filtered ? "No listed copy matches." : "Nothing listed."}</Empty>
+                <Empty cols={span}>{filtered ? "No listed copy matches." : "Nothing listed."}</Empty>
               ) : (
                 listed.map((l, i) => (
                   <tr key={`${l.shop_id}|${i}`}>
@@ -161,7 +171,7 @@ export function GearSales({
                       {mesos(l.unit_price)}
                     </td>
                     {statCells(l.stats)}
-                    <td className="px-3 py-1.5 text-xs text-[var(--muted)]">
+                    <td className="truncate px-3 py-1.5 text-xs text-[var(--muted)]">
                       Ch {l.channel} · FM{l.room} · {l.owner}
                     </td>
                     <td className="px-3 py-1.5 text-right text-xs text-[var(--muted)] tabular-nums">{ago(l.listed_at)}</td>
@@ -170,16 +180,18 @@ export function GearSales({
               ))}
             {tab === "sold" &&
               (sold.length === 0 ? (
-                <Empty cols={cols.length + 3}>{filtered ? "No sales match." : "No sales stored yet."}</Empty>
+                <Empty cols={span}>{filtered ? "No sales match." : "No sales stored yet."}</Empty>
               ) : (
                 sold.slice(0, limit).map((r, i) => (
                   <tr key={`${r.day}|${i}`}>
-                    <td className="px-3 py-1.5 tabular-nums">{r.day}</td>
-                    <td className="px-3 py-1.5 text-right font-medium tabular-nums" title={r.sales > 1 ? `${r.sales} sold · ${mesos(r.low)} – ${mesos(r.high)}` : fullMesos(r.median)}>
+                    <td className="px-3 py-1.5 text-right font-medium tabular-nums" title={fullMesos(r.median)}>
                       {mesos(r.median)}
-                      {r.sales > 1 && <span className="text-xs font-normal text-[var(--muted)]"> ×{r.sales}</span>}
                     </td>
                     {statCells(r.stats)}
+                    <td className="truncate px-3 py-1.5 text-xs text-[var(--muted)]">
+                      {r.sales > 1 ? `${r.sales} copies · ${mesos(r.low)} – ${mesos(r.high)}` : "1"}
+                    </td>
+                    <td className="px-3 py-1.5 text-right text-xs text-[var(--muted)] tabular-nums">{r.day}</td>
                   </tr>
                 ))
               ))}
@@ -190,7 +202,7 @@ export function GearSales({
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-[var(--muted)]">
         <span>
           Type in a stat&apos;s box to keep copies with at least that much.
-          {tab === "sold" && " ×3 = three identical copies sold that day (price is their median; hover for the range)."}
+          {tab === "sold" && " Identical copies sold the same day share a row: price is their median, Sold gives how many and the range."}
           {tab === "listed" && live && !("error" in live) && live.truncated && " Only the cheapest 150 listings are read."}
         </span>
         {tab === "sold" && sold.length > limit && (
