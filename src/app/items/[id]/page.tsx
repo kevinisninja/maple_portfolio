@@ -15,7 +15,7 @@ import { PortfolioHero } from "@/components/portfolio-hero";
 import { RemoveItemButton } from "@/components/remove-item-button";
 import { isAdmin } from "@/lib/auth";
 import { restoreItem } from "@/app/actions";
-import { describeRoll, getMarketState, getPriceData, getSaleLog, groupRolls, type MarketView } from "@/lib/market/queries";
+import { getMarketState, getPriceData, getSaleLog, type MarketView } from "@/lib/market/queries";
 import { priceStatsFor } from "@/lib/market/price-stats";
 import { getLiveListings } from "@/lib/market/listings";
 import { canViewMarketDetail } from "@/lib/access";
@@ -135,7 +135,9 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
           <div className="card text-sm text-[var(--muted)]">No price on {SERVER_LABELS[server]} yet.</div>
         )}
 
-        {market && <MarketSection market={market} gear={isGearWithSlots} priceStats={priceStats} />}
+        {saleLog && <GearSales sales={saleLog} live={live} fields={priceStats} />}
+
+        {market && <MarketSection market={market} gear={isGearWithSlots} />}
 
         {rollChart && (
           <section className="space-y-2">
@@ -150,7 +152,6 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
         )}
 
         {priceData && <PriceDataTable rows={priceData} />}
-        {saleLog && <GearSales sales={saleLog} live={live} fields={priceStats} />}
       </div>
 
       <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
@@ -234,8 +235,8 @@ function span(seconds: number | null): string {
   return h < 1 ? "the last hour" : h < 48 ? `${Math.round(h)}h` : `${Math.round(h / 24)} days`;
 }
 
-/** How the price was found, plus the live listing view and (equipment) prices by roll. */
-function MarketSection({ market, gear, priceStats }: { market: MarketView; gear: boolean; priceStats: string[] | null }) {
+/** How the price was found, plus the live listing view. */
+function MarketSection({ market, gear }: { market: MarketView; gear: boolean }) {
   const cells: { label: string; value: number | null; note?: string; listings?: boolean }[] = [
     {
       label: gear ? "Recent sales · clean" : "Recent sales",
@@ -246,7 +247,6 @@ function MarketSection({ market, gear, priceStats }: { market: MarketView; gear:
     { label: "Lowest listing", value: market.lowest, listings: true },
     ...(!gear ? [{ label: "7-day median", value: market.median7d, note: market.sales7d != null ? `${market.sales7d.toLocaleString()} sales` : undefined }] : []),
   ];
-  const rolls = groupRolls(market.rolls ?? [], priceStats);
   return (
     <section className="space-y-4">
       <div className="flex items-baseline justify-between">
@@ -272,33 +272,6 @@ function MarketSection({ market, gear, priceStats }: { market: MarketView; gear:
           </div>
         ))}
       </dl>
-      {gear && rolls.length > 0 && (
-        <div>
-          <h3 className="mb-2 text-sm font-semibold">Recent sales by roll</h3>
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-[var(--muted)]">
-              <tr>
-                <th className="py-1 font-normal">Copy</th>
-                <th className="py-1 text-right font-normal">Sales</th>
-                <th className="py-1 text-right font-normal">Median</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border)]">
-              {rolls.map((r, i) => (
-                <tr key={i}>
-                  <td className="py-1.5">
-                    <span className={r.grade === "clean" ? "" : "text-[var(--accent)]"}>{describeRoll(r.stats)}</span>
-                    {r.grade === "clean" && <span className="ml-2 text-xs text-[var(--muted)]">clean</span>}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">{r.sales}</td>
-                  <td className="py-1.5 text-right tabular-nums" title={fullMesos(r.median)}>{mesos(r.median)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-1 text-xs text-[var(--muted)]">From the latest {rolls.reduce((s, r) => s + r.sales, 0)} sales read. Clean = no upgrade slots used.</p>
-        </div>
-      )}
     </section>
   );
 }

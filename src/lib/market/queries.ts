@@ -1,9 +1,7 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import type { RollSummary } from "@/db/schema";
 import type { Server } from "@/lib/servers";
-import { projectStats, weightedMedian } from "./price-stats";
 
 export { ROLL_STATS, describeRoll, weightedMedian } from "./price-stats";
 
@@ -35,28 +33,6 @@ export async function getMarketState(itemId: number, server: Server): Promise<Ma
     listingsDayAgo: e?.listings_day_ago == null ? null : Number(e.listings_day_ago),
     listingHistoryFrom: e?.listing_from ?? null,
   };
-}
-
-/**
- * Stored "recent sales by roll" regrouped by `keys` (see priceStatsFor): copies alike
- * in those stats become one row, its median the sales-weighted median of the rows merged.
- */
-export function groupRolls(rolls: RollSummary[], keys: string[] | null): RollSummary[] {
-  if (!keys) return rolls;
-  const groups = new Map<string, RollSummary[]>();
-  for (const r of rolls) {
-    const k = JSON.stringify(projectStats(r.stats, keys));
-    groups.set(k, [...(groups.get(k) ?? []), r]);
-  }
-  return [...groups.values()]
-    .map((g) => ({
-      stats: projectStats(g[0].stats, keys),
-      grade: g[0].grade,
-      sales: g.reduce((s, r) => s + r.sales, 0),
-      median: weightedMedian(g),
-      lastAt: Math.max(...g.map((r) => r.lastAt)),
-    }))
-    .sort((a, b) => b.sales - a.sales || b.lastAt - a.lastAt);
 }
 
 /* ───────────── Market detail (see canViewMarketDetail) ───────────── */
