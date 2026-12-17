@@ -6,21 +6,25 @@ import { describeRoll, ROLL_STATS, weightedMedian } from "@/lib/market/price-sta
 import type { SaleLogRow } from "@/lib/market/queries";
 import type { LiveListings } from "@/lib/market/listings";
 
-/** Default filter fields for equipment without a price-stat list (see priceStatsFor). */
-const DEFAULT_FIELDS = [...ROLL_STATS.slice(0, 12).map(([k]) => k), "slots"];
-const LABELS = new Map<string, string>([...ROLL_STATS, ["slots", "Slots left"]]);
+const LABELS = new Map<string, string>([...ROLL_STATS, ["slots", "Slots"]]);
+const STAT_ORDER = [...ROLL_STATS.map(([k]) => k), "slots"];
 const PAGE = 200;
-const LISTED_ROWS = 15;
 
-type Bounds = Record<string, { min: string; max: string }>;
+type Stats = Record<string, number> | null;
+type Mins = Record<string, string>;
 
-function inBounds(stats: Record<string, number> | null, bounds: Bounds): boolean {
-  for (const [k, { min, max }] of Object.entries(bounds)) {
-    const v = stats?.[k] ?? 0;
-    if (min !== "" && v < Number(min)) return false;
-    if (max !== "" && v > Number(max)) return false;
-  }
+/** Every typed minimum is met (a missing stat is 0). */
+function meets(stats: Stats, mins: Mins): boolean {
+  for (const [k, v] of Object.entries(mins)) if (v !== "" && (stats?.[k] ?? 0) < Number(v)) return false;
   return true;
+}
+
+/** The stats not given their own column, e.g. "INT 2 · LUK 1". */
+function others(stats: Stats, cols: string[]): string {
+  if (!stats) return "";
+  const rest = Object.fromEntries(Object.entries(stats).filter(([k]) => !cols.includes(k) && k !== "slots"));
+  if (!Object.keys(rest).length) return "";
+  return describeRoll(rest).split(" · ").slice(0, -1).join(" · ");
 }
 
 function ago(unixS: number): string {
@@ -31,8 +35,9 @@ function ago(unixS: number): string {
 }
 
 /**
- * Admin, equipment: every copy sold in the last 90 days with its exact stats, and
- * what's listed now, both filtered in the browser by min / max stats.
+ * Admin, equipment: two tabs, what's listed now and the last 90 days of sales,
+ * each copy with its stats. Typing a number in a stat column's header keeps only
+ * copies with at least that much (filtered in the browser; both tabs share it).
  */
 export function GearSales({
   sales,
@@ -41,164 +46,158 @@ export function GearSales({
 }: {
   sales: SaleLogRow[];
   live?: LiveListings | { error: string };
-  /** The stats to filter by (see priceStatsFor); the default set when null. */
+  /** The stats that get columns (see priceStatsFor); null = the stats these copies show. */
   fields: string[] | null;
 }) {
-  const keys = fields ?? DEFAULT_FIELDS;
-  const [bounds, setBounds] = useState<Bounds>(() => Object.fromEntries(keys.map((k) => [k, { min: "", max: "" }])));
-  const [limit, setLimit] = useState(PAGE);
-  const set = (k: string, side: "min" | "max", v: string) => {
-    setBounds((b) => ({ ...b, [k]: { ...b[k], [side]: v.replace(/[^\d-]/g, "") } }));
-    setLimit(PAGE);
-  };
-  const filtered = Object.values(bounds).some((b) => b.min !== "" || b.max !== "");
+  const listings = useMemo(() => (live && !("error" in live) ? live.listings : []), [live]);
+  const cols = useMemo(() => {
+    if (fields) return fields;
+    const seen = new Set<string>(["slots"]);
+    for (const r of sales) for (const k of Object.keys(r.stats ?? {})) seen.add(k);
+    for (const l of listings) for (const k of Object.keys(l.stats ?? {})) seen.add(k);
+    return STAT_ORDER.filter((k) => seen.has(k));
+  }, [fields, sales, listings]);
+  const hasOthers = useMemo(
+    () => [...sales.map((r) => r.stats), ...listings.map((l) => l.stats)].some((s) => others(s, cols)),
+    [sales, listings, cols],
+  );
 
-  const shown = useMemo(() => sales.filter((r) => inBounds(r.stats, bounds)), [sales, bounds]);
-  const total = shown.reduce((s, r) => s + r.sales, 0);
-  const listings = live && !("error" in live) ? live.listings.filter((l) => inBounds(l.stats, bounds)) : [];
+  const [tab, setTab] = useState<"listed" | "sold">(live ? "listed" : "sold");
+  const [mins, setMins] = useState<Mins>({});
+  const [limit, setLimit] = useState(PAGE);
+  const filtered = Object.values(mins).some((v) => v !== "");
+
+  const sold = useMemo(() => sales.filter((r) => meets(r.stats, mins)), [sales, mins]);
+  const listed = listings.filter((l) => meets(l.stats, mins));
+  const soldCount = sold.reduce((s, r) => s + r.sales, 0);
+
+  const statHeaders = cols.map((k) => (
+    <th key={k} className="px-2 py-1.5 text-right font-normal">
+      <input
+        value={mins[k] ?? ""}
+        onChange={(e) => {
+          setMins((m) => ({ ...m, [k]: e.target.value.replace(/[^\d]/g, "") }));
+          setLimit(PAGE);
+        }}
+        inputMode="numeric"
+        placeholder={LABELS.get(k) ?? k}
+        aria-label={`Minimum ${LABELS.get(k) ?? k}`}
+        title={`At least this ${LABELS.get(k) ?? k}`}
+        className={`input w-20 px-2 py-1 text-right text-xs ${mins[k] ? "border-[var(--accent)]" : ""}`}
+      />
+    </th>
+  ));
+  const statCells = (stats: Stats) => (
+    <>
+      {cols.map((k) => (
+        <td key={k} className="px-2 py-1.5 text-right tabular-nums">
+          {stats?.[k] ? stats[k] : k === "slots" ? 0 : <span className="text-[var(--muted)]">—</span>}
+        </td>
+      ))}
+      {hasOthers && <td className="px-2 py-1.5 text-xs text-[var(--muted)]">{others(stats, cols)}</td>}
+    </>
+  );
+
+  const tabBtn = (key: "listed" | "sold", label: string, count: string) => (
+    <button
+      type="button"
+      onClick={() => setTab(key)}
+      className={`rounded-md px-3 py-1 text-sm ${tab === key ? "bg-[var(--accent)] text-[var(--accent-fg)]" : "text-[var(--muted)] hover:text-[var(--foreground)]"}`}
+    >
+      {label} <span className="text-xs opacity-75">{count}</span>
+    </button>
+  );
 
   return (
-    <section className="space-y-4">
-      <div className="flex items-baseline justify-between">
-        <h2 className="font-semibold">Sales</h2>
-        <span className="text-xs text-[var(--muted)]">admin · last 90 days</span>
-      </div>
-
-      <div className="card space-y-2 p-3">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-          {keys.map((k) => (
-            <label key={k} className="text-xs">
-              <span className="text-[var(--muted)]">{LABELS.get(k) ?? k}</span>
-              <span className="mt-0.5 flex gap-1">
-                {(["min", "max"] as const).map((side) => (
-                  <input
-                    key={side}
-                    value={bounds[k][side]}
-                    onChange={(e) => set(k, side, e.target.value)}
-                    inputMode="numeric"
-                    placeholder={side}
-                    aria-label={`${side} ${LABELS.get(k) ?? k}`}
-                    className="input w-full px-2 py-1 text-sm"
-                  />
-                ))}
-              </span>
-            </label>
-          ))}
+    <section className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-1 rounded-lg border border-[var(--border)] p-1">
+          {live && tabBtn("listed", "Listed now", "error" in live ? "" : `${listed.length}${!filtered && live.truncated ? "+" : ""}`)}
+          {tabBtn("sold", "Sales history", soldCount.toLocaleString())}
         </div>
-        <div className="flex items-center justify-between gap-3 text-sm">
-          <span>
-            <span className="font-semibold">{total.toLocaleString()}</span> {filtered ? "matching " : ""}sale{total === 1 ? "" : "s"}
-            {total > 0 && <span className="text-[var(--muted)]"> · median {mesos(weightedMedian(shown))}</span>}
-          </span>
+        <span className="text-xs text-[var(--muted)]">
+          {tab === "sold" && soldCount > 0 && <>median {mesos(weightedMedian(sold))} · </>}
           {filtered && (
-            <button
-              type="button"
-              className="text-xs text-[var(--accent)] hover:underline"
-              onClick={() => setBounds(Object.fromEntries(keys.map((k) => [k, { min: "", max: "" }])))}
-            >
-              Clear
+            <button type="button" className="mr-2 text-[var(--accent)] hover:underline" onClick={() => setMins({})}>
+              Clear filters
             </button>
           )}
-        </div>
+          admin · {tab === "sold" ? "last 90 days" : "cheapest first"}
+        </span>
       </div>
 
-      {live && (
-        <div className="space-y-1">
-          <div className="flex items-baseline justify-between">
-            <h3 className="text-sm font-semibold">Listed now</h3>
-            {"error" in live ? (
-              <span className="text-xs text-[var(--muted)]">unavailable ({live.error})</span>
-            ) : (
-              <span className="text-xs text-[var(--muted)]">
-                {filtered ? `${listings.length} of ${live.listings.length}${live.truncated ? "+" : ""} match` : `${live.listings.length}${live.truncated ? "+" : ""} listings`}
-                {" · "}cheapest first
-              </span>
-            )}
-          </div>
-          {!("error" in live) &&
-            (listings.length === 0 ? (
-              <p className="text-sm text-[var(--muted)]">{filtered ? "No listed copy matches." : "Nothing listed."}</p>
-            ) : (
-              <div className="max-h-72 overflow-y-auto rounded-lg border border-[var(--border)]">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-[var(--card)] text-left text-xs text-[var(--muted)]">
-                    <tr>
-                      <th className="px-3 py-2 text-right font-normal">Price</th>
-                      <th className="px-3 py-2 font-normal">Stats</th>
-                      <th className="px-3 py-2 font-normal">Shop</th>
-                      <th className="px-3 py-2 text-right font-normal">Listed</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {listings.slice(0, LISTED_ROWS).map((l, i) => (
-                      <tr key={`${l.shop_id}|${i}`}>
-                        <td className="px-3 py-1.5 text-right font-medium tabular-nums" title={fullMesos(l.unit_price)}>
-                          {mesos(l.unit_price)}
-                        </td>
-                        <td className="px-3 py-1.5">{describeRoll(l.stats)}</td>
-                        <td className="px-3 py-1.5 text-xs text-[var(--muted)]">
-                          Ch {l.channel} · FM{l.room} · {l.owner}
-                        </td>
-                        <td className="px-3 py-1.5 text-right text-xs text-[var(--muted)] tabular-nums">{ago(l.listed_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-          {!("error" in live) && live.truncated && (
-            <p className="text-xs text-[var(--muted)]">Only the cheapest 150 listings are read.</p>
-          )}
-        </div>
-      )}
-
-      <div className="space-y-1">
-        <h3 className="text-sm font-semibold">Sold</h3>
-        {shown.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">{filtered ? "No sales match." : "No sales stored yet."}</p>
-        ) : (
-          <div className="max-h-[32rem] overflow-y-auto rounded-lg border border-[var(--border)]">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-[var(--card)] text-left text-xs text-[var(--muted)]">
-                <tr>
-                  <th className="px-3 py-2 font-normal">Date (UTC)</th>
-                  <th className="px-3 py-2 font-normal">Stats</th>
-                  <th className="px-3 py-2 text-right font-normal">Price</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {shown.slice(0, limit).map((r, i) => (
+      <div className="max-h-[32rem] overflow-auto rounded-lg border border-[var(--border)]">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 z-10 bg-[var(--card)] text-left text-xs text-[var(--muted)]">
+            <tr>
+              {tab === "sold" && <th className="px-3 py-1.5 font-normal">Date (UTC)</th>}
+              <th className="px-3 py-1.5 text-right font-normal">Price</th>
+              {statHeaders}
+              {hasOthers && <th className="px-2 py-1.5 font-normal">Other stats</th>}
+              {tab === "listed" && <th className="px-3 py-1.5 font-normal">Shop</th>}
+              {tab === "listed" && <th className="px-3 py-1.5 text-right font-normal">Listed</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border)]">
+            {tab === "listed" &&
+              (live && "error" in live ? (
+                <Empty cols={cols.length + 4}>Listings unavailable ({live.error}).</Empty>
+              ) : listed.length === 0 ? (
+                <Empty cols={cols.length + 4}>{filtered ? "No listed copy matches." : "Nothing listed."}</Empty>
+              ) : (
+                listed.map((l, i) => (
+                  <tr key={`${l.shop_id}|${i}`}>
+                    <td className="px-3 py-1.5 text-right font-medium tabular-nums" title={fullMesos(l.unit_price)}>
+                      {mesos(l.unit_price)}
+                    </td>
+                    {statCells(l.stats)}
+                    <td className="px-3 py-1.5 text-xs text-[var(--muted)]">
+                      Ch {l.channel} · FM{l.room} · {l.owner}
+                    </td>
+                    <td className="px-3 py-1.5 text-right text-xs text-[var(--muted)] tabular-nums">{ago(l.listed_at)}</td>
+                  </tr>
+                ))
+              ))}
+            {tab === "sold" &&
+              (sold.length === 0 ? (
+                <Empty cols={cols.length + 3}>{filtered ? "No sales match." : "No sales stored yet."}</Empty>
+              ) : (
+                sold.slice(0, limit).map((r, i) => (
                   <tr key={`${r.day}|${i}`}>
                     <td className="px-3 py-1.5 tabular-nums">{r.day}</td>
-                    <td className="px-3 py-1.5">{describeRoll(r.stats)}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums" title={fullMesos(r.median)}>
-                      {r.sales > 1 ? (
-                        <>
-                          <span className="text-xs text-[var(--muted)]">{r.sales} sold · </span>
-                          {mesos(r.median)}
-                          <span className="block text-xs text-[var(--muted)]">
-                            {mesos(r.low)} – {mesos(r.high)}
-                          </span>
-                        </>
-                      ) : (
-                        mesos(r.median)
-                      )}
+                    <td className="px-3 py-1.5 text-right font-medium tabular-nums" title={r.sales > 1 ? `${r.sales} sold · ${mesos(r.low)} – ${mesos(r.high)}` : fullMesos(r.median)}>
+                      {mesos(r.median)}
+                      {r.sales > 1 && <span className="text-xs font-normal text-[var(--muted)]"> ×{r.sales}</span>}
                     </td>
+                    {statCells(r.stats)}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {shown.length > limit && (
-          <button type="button" className="text-xs text-[var(--accent)] hover:underline" onClick={() => setLimit((n) => n + PAGE)}>
-            Show more ({(shown.length - limit).toLocaleString()} left)
+                ))
+              ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-[var(--muted)]">
+        <span>
+          Type in a stat&apos;s box to keep copies with at least that much.
+          {tab === "sold" && " ×3 = three identical copies sold that day (price is their median; hover for the range)."}
+          {tab === "listed" && live && !("error" in live) && live.truncated && " Only the cheapest 150 listings are read."}
+        </span>
+        {tab === "sold" && sold.length > limit && (
+          <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => setLimit((n) => n + PAGE)}>
+            Show more ({(sold.length - limit).toLocaleString()} left)
           </button>
         )}
-        <p className="text-xs text-[var(--muted)]">
-          Sales are stored per day and copy: identical copies sold the same day share a row (count, median, low – high).
-        </p>
       </div>
     </section>
+  );
+}
+
+function Empty({ cols, children }: { cols: number; children: React.ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={cols} className="px-3 py-4 text-center text-sm text-[var(--muted)]">
+        {children}
+      </td>
+    </tr>
   );
 }
