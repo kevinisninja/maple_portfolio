@@ -32,6 +32,7 @@ const PRICE_STATS: Record<string, string[]> = {
   Top: [...MAIN, "slots"],
   Bottom: [...MAIN, "slots"],
   Overall: [...MAIN, "slots"],
+  Cape: [...MAIN, "slots"],
   Hat: [...MAIN, "acc", "slots"],
   Shoes: [...MAIN, "speed", "slots"],
   Earrings: ["crit_damage", ...MAIN, "slots"],
