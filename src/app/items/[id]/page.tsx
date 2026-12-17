@@ -12,7 +12,6 @@ import { ItemIcon } from "@/components/item-icon";
 import { ServerTabs } from "@/components/server-tabs";
 import { Updated } from "@/components/updated";
 import { PortfolioHero } from "@/components/portfolio-hero";
-import { AddHoldingForm } from "@/components/holding-forms";
 import { RemoveItemButton } from "@/components/remove-item-button";
 import { isAdmin } from "@/lib/auth";
 import { restoreItem } from "@/app/actions";
@@ -163,37 +162,6 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
           />
         )}
 
-        {(stats.length > 0 || it.description || !!it.npcPrice) && (
-          <section className="grid gap-8 sm:grid-cols-2">
-            {stats.length > 0 && (
-              <div>
-                <h2 className="mb-2 font-semibold">Stats</h2>
-                <dl className="divide-y divide-[var(--border)] text-sm">
-                  {stats.map(([k, v]) => (
-                    <div key={k} className="flex justify-between py-1.5">
-                      <dt className="text-[var(--muted)]">{STAT_LABELS[k]}</dt>
-                      <dd className="tabular-nums">{formatStat(k, v)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            )}
-            <div className="space-y-4">
-              {it.description && (
-                <div>
-                  <h2 className="mb-2 font-semibold">Description</h2>
-                  <p className="text-sm whitespace-pre-line text-[var(--muted)]">{it.description}</p>
-                </div>
-              )}
-              {it.npcPrice ? (
-                <div className="flex justify-between border-t border-[var(--border)] pt-3 text-sm">
-                  <span className="text-[var(--muted)]">NPC sell price</span>
-                  <span className="tabular-nums">{it.npcPrice.toLocaleString()} mesos</span>
-                </div>
-              ) : null}
-            </div>
-          </section>
-        )}
       </div>
 
       <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
@@ -217,18 +185,34 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
             </div>
           </section>
         )}
-        {user ? (
-          it.tradeable &&
-          !it.hidden && (
-            <section className="card">
-              <h2 className="mb-3 font-semibold">Add to portfolio</h2>
-              <AddHoldingForm
-                initial={{ id: it.id, gameId: it.gameId, name: it.name, category: it.category, iconUrl: it.iconUrl }}
-              />
-            </section>
-          )
-        ) : (
-          <p className="card text-sm text-[var(--muted)]">Sign in to add this to your portfolio.</p>
+        {(stats.length > 0 || it.description || !!it.npcPrice) && (
+          <section className="card space-y-4">
+            {stats.length > 0 && (
+              <div>
+                <h2 className="mb-2 font-semibold">Stats</h2>
+                <dl className="divide-y divide-[var(--border)] text-sm">
+                  {stats.map(([k, v]) => (
+                    <div key={k} className="flex justify-between py-1.5">
+                      <dt className="text-[var(--muted)]">{STAT_LABELS[k]}</dt>
+                      <dd className="tabular-nums">{formatStat(k, v)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
+            {it.description && (
+              <div>
+                <h2 className="mb-2 font-semibold">Description</h2>
+                <p className="text-sm whitespace-pre-line text-[var(--muted)]">{it.description}</p>
+              </div>
+            )}
+            {it.npcPrice ? (
+              <div className="flex justify-between border-t border-[var(--border)] pt-3 text-sm">
+                <span className="text-[var(--muted)]">NPC sell price</span>
+                <span className="tabular-nums">{it.npcPrice.toLocaleString()} mesos</span>
+              </div>
+            ) : null}
+          </section>
         )}
         {admin && !it.hidden && (
           <section className="card space-y-2">
