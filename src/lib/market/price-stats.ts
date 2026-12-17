@@ -34,6 +34,7 @@ const PRICE_STATS: Record<string, string[]> = {
   Overall: [...MAIN, "slots"],
   Hat: [...MAIN, "acc", "slots"],
   Shoes: [...MAIN, "speed", "slots"],
+  Earrings: ["crit_damage", ...MAIN, "slots"],
 };
 
 /** The stats that matter for this category, or null when every stat does. */
