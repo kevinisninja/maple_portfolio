@@ -27,6 +27,20 @@ export type Sale = {
   stats: Stats | null;
 };
 
+export type Listing = {
+  shop_id: string;
+  channel: number;
+  room: number;
+  owner: string;
+  unit_price: number;
+  bundles: number;
+  stats: Stats | null;
+  listed_at: number;
+  seen_at: number;
+};
+
+export type ListingsPage = { listings: Listing[]; truncated: boolean; next_after: string | number | null };
+
 export type SalesPage = { sales: Sale[]; next_before: string | number | null; truncated?: boolean };
 
 /** Thrown when the run's call budget is spent or the API asks us to back off. */
@@ -101,6 +115,11 @@ export class MesosWatch {
   async prices(server: Server, ids: number[], days: 7 | 30 = 7): Promise<PricesItem[]> {
     const data = await this.get<{ items: PricesItem[] }>("/v1/prices", { ids: ids.join(","), world: server, days });
     return data.items ?? [];
+  }
+
+  /** One page (≤150) of an item's listings in open shops (seen in the last day), cheapest first. */
+  async listings(server: Server, gameId: number, { limit = 150, after }: { limit?: number; after?: string | null } = {}) {
+    return this.get<ListingsPage>(`/v1/items/${gameId}/listings`, { world: server, limit, after: after ?? undefined });
   }
 
   /** One page (≤150) of an item's sales, newest first. */

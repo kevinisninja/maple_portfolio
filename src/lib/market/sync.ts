@@ -40,7 +40,7 @@ const RUN_DEADLINE_MS = 230_000;
 /** At most 48 calls a minute, leaving room under the 60-a-minute limit for on-demand refreshes. */
 const MIN_GAP_MS = 1_250;
 /** Calls left alone each day for the account owner's own use. */
-const DAILY_RESERVE = 500;
+export const DAILY_RESERVE = 500;
 /** Calls kept per remaining hour of the day for on-demand refreshes from item pages. */
 const ON_DEMAND_PER_HOUR = 40;
 /** Sweep age before an item is swept again: hourly during history backfill, then every 30 minutes. */

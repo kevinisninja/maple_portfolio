@@ -17,6 +17,7 @@ import { isAdmin } from "@/lib/auth";
 import { restoreItem } from "@/app/actions";
 import { describeRoll, getMarketState, getPriceData, groupRolls, parseRollFilter, searchRolls, type MarketView } from "@/lib/market/queries";
 import { priceStatsFor } from "@/lib/market/price-stats";
+import { getLiveListings } from "@/lib/market/listings";
 import { canViewMarketDetail } from "@/lib/access";
 import { PriceDataTable } from "@/components/market-detail";
 import { EquipPriceChart } from "@/components/equip-price-chart";
@@ -69,12 +70,13 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
   const rollFilter = parseRollFilter(sp, priceStats);
   const searched = Object.keys(rollFilter.min).length + Object.keys(rollFilter.max).length > 0;
   const rollChart = isGearWithSlots ? (await getEquipCharts(server, [it.id])).get(it.id) : undefined;
-  const [priceData, rolls] = detail
+  const [priceData, rolls, live] = detail
     ? await Promise.all([
         getPriceData(it.id, server),
         isGearWithSlots && searched ? searchRolls(it.id, server, rollFilter, { keys: priceStats }) : null,
+        isGearWithSlots && it.gameId != null ? getLiveListings(server, it.gameId) : undefined,
       ])
-    : [null, null];
+    : [null, null, undefined];
   const current = prices.get(it.id);
   const history = (histories.get(it.id) ?? []).map((p) => ({ day: p.day, value: p.price }));
   // jsonb doesn't preserve key order, so present stats in STAT_LABELS order (requirements first).
@@ -151,6 +153,7 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
           <PriceDataTable
             rows={priceData}
             gear={isGearWithSlots}
+            live={live}
             search={
               isGearWithSlots
                 ? {

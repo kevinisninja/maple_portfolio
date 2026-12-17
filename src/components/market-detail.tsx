@@ -9,6 +9,8 @@ import {
   type RollMatch,
   weightedMedian,
 } from "@/lib/market/queries";
+import { matchesFilter, type LiveListings } from "@/lib/market/listings";
+import { projectStats } from "@/lib/market/price-stats";
 
 /** Equipment: a stat search over the item's sales, shown inside the price data table. */
 export type RollSearchProps = {
@@ -28,7 +30,18 @@ export type RollSearchProps = {
  * day's price, where it came from and the sales behind it. Equipment adds a stat
  * search: each day then also shows the sales of matching copies.
  */
-export function PriceDataTable({ rows, gear, search }: { rows: PriceDataRow[]; gear: boolean; search?: RollSearchProps }) {
+export function PriceDataTable({
+  rows,
+  gear,
+  search,
+  live,
+}: {
+  rows: PriceDataRow[];
+  gear: boolean;
+  search?: RollSearchProps;
+  /** Equipment: what's listed now, with stats (see getLiveListings). */
+  live?: LiveListings | { error: string };
+}) {
   const matching = search?.searched ? new Map(search.daily.map((d) => [d.day, d])) : null;
   return (
     <section className="space-y-3">
@@ -37,6 +50,7 @@ export function PriceDataTable({ rows, gear, search }: { rows: PriceDataRow[]; g
         <span className="text-xs text-[var(--muted)]">admin · {rows.length} day{rows.length === 1 ? "" : "s"}</span>
       </div>
       {search && <RollSearchForm {...search} />}
+      {live && <ListedNow live={live} search={search} />}
       {matching && (
         <p className="text-sm">
           {search!.totalSales === 0 ? (
@@ -160,6 +174,71 @@ function RollSearchForm({ action, hidden, filter, fields, searched }: RollSearch
         )}
       </div>
     </form>
+  );
+}
+
+const LISTED_ROWS = 15;
+
+function ago(unixS: number): string {
+  const m = Math.max(0, Math.round((Date.now() / 1000 - unixS) / 60));
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
+}
+
+/** Listings in open shops now, cheapest first, with each copy's stats; only matching copies while a stat filter is set. */
+function ListedNow({ live, search }: { live: LiveListings | { error: string }; search?: RollSearchProps }) {
+  if ("error" in live) {
+    return <p className="text-xs text-[var(--muted)]">Listed now: unavailable ({live.error}).</p>;
+  }
+  const filtered = search?.searched;
+  const shown = filtered ? live.listings.filter((l) => matchesFilter(l.stats, search.filter)) : live.listings;
+  const keys = search?.fields ?? null;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between">
+        <h3 className="text-sm font-semibold">Listed now</h3>
+        <span className="text-xs text-[var(--muted)]">
+          {filtered ? `${shown.length} of ${live.listings.length}${live.truncated ? "+" : ""} match` : `${live.listings.length}${live.truncated ? "+" : ""} listings`}
+          {" · "}cheapest first · as of {new Date(live.fetchedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+        </span>
+      </div>
+      {shown.length === 0 ? (
+        <p className="text-sm text-[var(--muted)]">{filtered ? "No listed copy matches." : "Nothing listed."}</p>
+      ) : (
+        <div className="max-h-72 overflow-y-auto rounded-lg border border-[var(--border)]">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-[var(--card)] text-left text-xs text-[var(--muted)]">
+              <tr>
+                <th className="px-3 py-2 text-right font-normal">Price</th>
+                <th className="px-3 py-2 font-normal">Copy</th>
+                <th className="px-3 py-2 font-normal">Shop</th>
+                <th className="px-3 py-2 text-right font-normal">Listed</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {shown.slice(0, LISTED_ROWS).map((l) => (
+                <tr key={`${l.shop_id}|${l.unit_price}|${JSON.stringify(l.stats)}`}>
+                  <td className="px-3 py-1.5 text-right font-medium tabular-nums" title={fullMesos(l.unit_price)}>
+                    {mesos(l.unit_price)}
+                    {l.bundles > 1 && <span className="text-xs font-normal text-[var(--muted)]"> ×{l.bundles}</span>}
+                  </td>
+                  <td className="px-3 py-1.5" title={keys ? describeRoll(l.stats) : undefined}>
+                    {describeRoll(projectStats(l.stats, keys))}
+                  </td>
+                  <td className="px-3 py-1.5 text-xs text-[var(--muted)]">
+                    Ch {l.channel} · FM{l.room} · {l.owner}
+                  </td>
+                  <td className="px-3 py-1.5 text-right text-xs text-[var(--muted)] tabular-nums">{ago(l.listed_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {shown.length > LISTED_ROWS && <p className="text-xs text-[var(--muted)]">Showing the cheapest {LISTED_ROWS}.</p>}
+      {live.truncated && <p className="text-xs text-[var(--muted)]">Only the cheapest 150 listings are read.</p>}
+    </div>
   );
 }
 
