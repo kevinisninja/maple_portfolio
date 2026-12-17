@@ -101,32 +101,42 @@ export function GearSales({
   const tabBtn = (key: "listed" | "sold", label: string, count: string) => (
     <button
       type="button"
+      role="tab"
+      aria-selected={tab === key}
       onClick={() => setTab(key)}
-      className={`rounded-md px-3 py-1 text-sm ${tab === key ? "bg-[var(--accent)] text-[var(--accent-fg)]" : "text-[var(--muted)] hover:text-[var(--foreground)]"}`}
+      className={`flex-1 border-b-2 px-4 py-3 text-center font-semibold transition-colors ${
+        tab === key
+          ? "border-[var(--accent)] text-[var(--foreground)]"
+          : "border-transparent text-[var(--muted)] hover:bg-[var(--background)] hover:text-[var(--foreground)]"
+      }`}
     >
-      {label} <span className="text-xs opacity-75">{count}</span>
+      {label} <span className="ml-1 text-xs font-normal text-[var(--muted)]">{count}</span>
     </button>
   );
 
   return (
     <section className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-1 rounded-lg border border-[var(--border)] p-1">
+      <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)]">
+        <div role="tablist" className="flex border-b border-[var(--border)]">
           {live && tabBtn("listed", "Listed now", "error" in live ? "" : `${listed.length}${!filtered && live.truncated ? "+" : ""}`)}
           {tabBtn("sold", "Sales history", soldCount.toLocaleString())}
         </div>
-        <span className="text-xs text-[var(--muted)]">
-          {tab === "sold" && soldCount > 0 && <>median {mesos(weightedMedian(sold))} · </>}
+        <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-xs text-[var(--muted)]">
+          <span>
+            {tab === "sold" && soldCount > 0 && (
+              <>
+                <span className="font-semibold text-[var(--foreground)]">median {mesos(weightedMedian(sold))}</span> ·{" "}
+              </>
+            )}
+            {tab === "sold" ? "last 90 days" : "cheapest first"} · admin
+          </span>
           {filtered && (
-            <button type="button" className="mr-2 text-[var(--accent)] hover:underline" onClick={() => setMins({})}>
+            <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => setMins({})}>
               Clear filters
             </button>
           )}
-          admin · {tab === "sold" ? "last 90 days" : "cheapest first"}
-        </span>
-      </div>
-
-      <div className="max-h-[32rem] overflow-auto rounded-lg border border-[var(--border)]">
+        </div>
+        <div className="max-h-[44rem] overflow-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-[var(--card)] text-left text-xs text-[var(--muted)]">
             <tr>
@@ -175,6 +185,7 @@ export function GearSales({
               ))}
           </tbody>
         </table>
+        </div>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-[var(--muted)]">
         <span>
