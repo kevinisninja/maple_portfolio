@@ -66,7 +66,7 @@ export default async function ItemPage(props: PageProps<"/items/[id]">) {
   const isGearWithSlots = (it.stats?.tuc ?? 0) > 0;
   // Market detail: per-day sources and volume, and equipment roll search.
   const detail = canViewMarketDetail(user);
-  // Wands, staffs…: only the stats that set the price are filtered and grouped by.
+  // The stats that set this kind of equip's price (see priceStatsFor): the sales table's columns and filters.
   const priceStats = isGearWithSlots ? priceStatsFor(it.category) : null;
   const rollChart = isGearWithSlots ? (await getEquipCharts(server, [it.id])).get(it.id) : undefined;
   // Equipment: its sales with stats and live listings, filtered in the browser; other items: per-day price data.

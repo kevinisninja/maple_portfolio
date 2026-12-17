@@ -1,16 +1,39 @@
 /**
  * The stats that set an equip's price, by catalog category (mesos.watch keys,
- * plus "slots" = slots left). For these categories other stats a copy shows
- * (an INT or LUK roll on a wand, say) don't move the price, so roll search
- * offers only these and copies are grouped by them alone: a Cromi with
- * M.ATT 85 · 7 slots is one copy whatever else it rolled, and its median
- * pools all of those sales.
+ * plus "slots" = slots left). Admin sales tables give these columns and filters,
+ * in this order (a column is left out when no copy has the stat); other stats a
+ * copy shows go under "Other stats".
  *
- * Categories not listed keep every stat.
+ * Categories not listed get a column for every stat their copies show.
  */
+const MAIN = ["str", "dex", "int", "luk"];
+const WEAPON = ["watk", "crit_rate", "crit_damage", "acc", "slots"];
 const PRICE_STATS: Record<string, string[]> = {
   Wand: ["matk", "slots"],
   Staff: ["matk", "crit_damage", "slots"],
+  ...Object.fromEntries(
+    [
+      "One-Handed Sword",
+      "One-Handed Axe",
+      "One-Handed Blunt Weapon",
+      "Two-Handed Sword",
+      "Two-Handed Axe",
+      "Two-Handed Blunt Weapon",
+      "Dagger",
+      "Spear",
+      "Polearm",
+      "Bow",
+      "Crossbow",
+      "Claw",
+    ].map((c) => [c, WEAPON]),
+  ),
+  Gloves: ["matk", "watk", "crit_rate", "slots"],
+  Shield: ["wdef", "mdef", "acc", "slots"],
+  Top: [...MAIN, "slots"],
+  Bottom: [...MAIN, "slots"],
+  Overall: [...MAIN, "slots"],
+  Hat: [...MAIN, "acc", "slots"],
+  Shoes: [...MAIN, "speed", "slots"],
 };
 
 /** The stats that matter for this category, or null when every stat does. */

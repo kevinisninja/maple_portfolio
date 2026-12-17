@@ -46,16 +46,16 @@ export function GearSales({
 }: {
   sales: SaleLogRow[];
   live?: LiveListings | { error: string };
-  /** The stats that get columns (see priceStatsFor); null = the stats these copies show. */
+  /** The stats that get columns (see priceStatsFor), if some copy has them; null = every stat these copies show. */
   fields: string[] | null;
 }) {
   const listings = useMemo(() => (live && !("error" in live) ? live.listings : []), [live]);
+  // Columns: the item's price stats, or every stat its copies show; either way only stats some copy has (slots always).
   const cols = useMemo(() => {
-    if (fields) return fields;
     const seen = new Set<string>(["slots"]);
-    for (const r of sales) for (const k of Object.keys(r.stats ?? {})) seen.add(k);
-    for (const l of listings) for (const k of Object.keys(l.stats ?? {})) seen.add(k);
-    return STAT_ORDER.filter((k) => seen.has(k));
+    for (const r of sales) for (const [k, v] of Object.entries(r.stats ?? {})) if (v) seen.add(k);
+    for (const l of listings) for (const [k, v] of Object.entries(l.stats ?? {})) if (v) seen.add(k);
+    return (fields ?? STAT_ORDER).filter((k) => seen.has(k));
   }, [fields, sales, listings]);
   const hasOthers = useMemo(
     () => [...sales.map((r) => r.stats), ...listings.map((l) => l.stats)].some((s) => others(s, cols)),
